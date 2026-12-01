@@ -68,7 +68,7 @@ func buildSCAPlugins(
 	return []ecosystems.SCAPlugin{
 		registry.NativePlugin(),
 		uv.NewPlugin(uv.NewClient(), converter, remoteRepoURL, uv.WithVersionObserver(reportUvVersion(ctx))),
-		legacy.NewPlugin(ctx),
+		newLegacyPlugin(ctx),
 	}, nil
 }
 
@@ -83,6 +83,15 @@ func reportUvVersion(ctx gafworkflow.InvocationContext) func(string) {
 			a.AddExtensionStringValue(analyticsExtensionUvVersion, version)
 		}
 	}
+}
+
+// newLegacyPlugin builds the legacy fallback in the graph mode the caller asked for.
+func newLegacyPlugin(ctx gafworkflow.InvocationContext) *legacy.Resolver {
+	mode := legacy.GraphModeEffectiveWithErrors
+	if ctx.GetConfiguration().GetBool(workflow.ConfigKeyKeepCallerGraphMode) {
+		mode = legacy.GraphModeCaller
+	}
+	return legacy.NewPlugin(ctx, legacy.WithGraphMode(mode))
 }
 
 const errMsgNoSupportedProjects = "no supported projects detected"
