@@ -15,8 +15,7 @@ import (
 
 // projectAssets is the subset of project.assets.json this resolver reads,
 // mirroring snyk-nuget-plugin's v3 parser
-// (lib/nuget-parser/parsers/dotnet-core-v3-parser.ts). `libraries` and
-// `packageFolders` are declared upstream but never read, so they are omitted.
+// (lib/nuget-parser/parsers/dotnet-core-v3-parser.ts).
 type projectAssets struct {
 	// Targets maps a target framework moniker to its resolved package set, keyed
 	// by "<name>/<version>": the authoritative source of versions and edges.
@@ -40,6 +39,15 @@ type projectAssets struct {
 	// A file without them is still read: a restore that recorded no reason
 	// leaves the graph to speak for itself, as it did before this was decoded.
 	Logs []assetsLog
+
+	// PackageFolders lists the global packages folder and any fallback folders
+	// the restore read from, in the order NuGet searches them. Only read for
+	// --include-component-metadata, to find each package's .nupkg.
+	PackageFolders orderedMap[json.RawMessage]
+
+	// Libraries is read only for --include-component-metadata, for each
+	// entry's type: a project reference has no .nupkg to describe.
+	Libraries map[string]assetsLibrary
 
 	// projectPresent records whether the `project` field existed at all, so a
 	// missing one is reported differently from one that is merely empty.
@@ -72,6 +80,14 @@ func (l *assetsLog) appliesTo(targetsKey string) bool {
 // restore. Warnings share the array.
 const assetsLogLevelError = "Error"
 
+// assetsLibrary is one `libraries` entry: "package" for a restored package,
+// "project" for a project reference.
+// assetsLibrary is one libraries entry. Its sha512 is not read: it is the
+// package's content hash, which differs from the .nupkg's for a signed package.
+type assetsLibrary struct {
+	Type string `json:"type"`
+}
+
 // assetsTargetEntry is one resolved package within a target framework.
 //
 // Dependencies holds minimum constraints, not resolved versions (see
@@ -103,8 +119,7 @@ func (e *assetsTargetEntry) buildOnly() bool {
 // itself, as distinct from what the restore resolved for it.
 //
 // restore.projectPath is read upstream only to locate a .csproj for the dotnet
-// CLI, which this resolver never runs, so it is omitted for the same reason
-// `libraries` and `packageFolders` are.
+// CLI, which this resolver never runs, so it is omitted.
 type assetsProject struct {
 	Version    string                             `json:"version"`
 	Restore    assetsProjectRestore               `json:"restore"`
@@ -147,6 +162,8 @@ func (a *projectAssets) UnmarshalJSON(data []byte) error {
 		ProjectFileDependencyGroups map[string][]string                       `json:"projectFileDependencyGroups"`
 		Project                     json.RawMessage                           `json:"project"`
 		Logs                        []assetsLog                               `json:"logs"`
+		PackageFolders              json.RawMessage                           `json:"packageFolders"`
+		Libraries                   json.RawMessage                           `json:"libraries"`
 	}
 
 	if err := json.Unmarshal(data, &raw); err != nil {
@@ -156,6 +173,15 @@ func (a *projectAssets) UnmarshalJSON(data []byte) error {
 	a.Targets = raw.Targets
 	a.ProjectFileDependencyGroups = raw.ProjectFileDependencyGroups
 	a.Logs = raw.Logs
+	// packageFolders and libraries feed only component metadata labels. They
+	// are decoded leniently, so a shape the graph never needed cannot fail the
+	// file. An unexpected packageFolders leaves every package unlabeled; an
+	// unexpected libraries entry leaves only that package unlabeled, as
+	// snyk-nuget-plugin does.
+	if json.Unmarshal(raw.PackageFolders, &a.PackageFolders) != nil {
+		a.PackageFolders = orderedMap[json.RawMessage]{}
+	}
+	a.Libraries = decodeLibraries(raw.Libraries)
 	a.projectPresent = len(raw.Project) > 0 && string(raw.Project) != "null"
 
 	if a.projectPresent {
@@ -165,6 +191,25 @@ func (a *projectAssets) UnmarshalJSON(data []byte) error {
 	}
 
 	return nil
+}
+
+// decodeLibraries decodes each libraries entry on its own, dropping only the
+// entries whose shape is unexpected.
+func decodeLibraries(data json.RawMessage) map[string]assetsLibrary {
+	var entries map[string]json.RawMessage
+	if json.Unmarshal(data, &entries) != nil {
+		return nil
+	}
+
+	libraries := make(map[string]assetsLibrary, len(entries))
+	for key, entry := range entries {
+		var library assetsLibrary
+		if json.Unmarshal(entry, &library) == nil {
+			libraries[key] = library
+		}
+	}
+
+	return libraries
 }
 
 // readProjectAssets loads, parses and validates a project.assets.json.
