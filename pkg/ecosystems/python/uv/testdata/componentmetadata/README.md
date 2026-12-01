@@ -14,7 +14,3 @@ without whitespace to keep it small. Nothing else is changed.
 converter (`/sboms/convert`) returned for `extras-0.12.22.json`, with package
 URLs cleared as the service clears them and re-serialized without whitespace.
 It pins the name and version the join relies on.
-
-From uv 0.12.5, each component lists one `distribution` external reference per
-sdist and wheel, each with its SHA-256. Component-level `hashes` stay empty.
-Workspace members and path, git, directory and editable sources list none.

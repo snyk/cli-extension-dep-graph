@@ -108,9 +108,6 @@ func TestPlugin_DoesNotAskForUvVersionWithoutLockfile(t *testing.T) {
 	assert.Zero(t, client.VersionCalls)
 }
 
-// Execute checks the version before every command, so a Version built on it
-// would start uv twice. Version must start it exactly once: a fake uv counts
-// its own invocations.
 func TestUVClient_Version_StartsUvOnce(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake uv is a shell script")

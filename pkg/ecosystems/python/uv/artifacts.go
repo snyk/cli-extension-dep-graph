@@ -17,19 +17,9 @@ type pythonArtifact struct {
 
 var universalWheel = regexp.MustCompile(`(?i)-none-any\.whl$`)
 
-// selectPythonArtifact applies poetry's rule (snyk-poetry-lockfile-parser
-// lib/component-metadata-labels.ts, selectArtifact) for choosing the one
-// artifact a node's labels describe, when the source lists every published
-// file of a release: the universal wheel, otherwise the sdist. With only
-// platform-specific wheels the target platform is unknown, so nothing is
-// selected rather than guessed.
-//
-// It is used only where the installed file is unknown, as in a lockfile or
-// export.
+// selectPythonArtifact picks the file a node's labels describe: the only
+// file, else the universal wheel, else the sdist, else none.
 func selectPythonArtifact(files []pythonArtifact) (pythonArtifact, bool) {
-	// As in poetry's selectArtifact: a single published file, or a source
-	// pinned to one artifact, is unambiguous, so it is used whatever its
-	// platform.
 	if len(files) == 1 {
 		return files[0], true
 	}

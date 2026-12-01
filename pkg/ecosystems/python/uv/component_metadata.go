@@ -16,14 +16,10 @@ import (
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/logger"
 )
 
-// minComponentMetadataVersion is the first uv whose CycloneDX export gives
-// each distribution reference a hash (astral-sh/uv#21131). Older versions
-// list no distributions at all.
+// minComponentMetadataVersion is the first uv whose export hashes each distribution.
 var minComponentMetadataVersion = Version{0, 12, 5}
 
-// prunedLabel marks a stub standing in for a node expanded elsewhere.
-// sbom-export folds the stub into its full node, so the stub carries only
-// this label, as for the other ecosystems.
+// prunedLabel marks a stub for a node expanded elsewhere; it gets no other labels.
 const prunedLabel = "pruned"
 
 // supportsComponentMetadata reports whether a uv of this version exports
@@ -81,14 +77,8 @@ func labelComponents(ctx context.Context, log logger.Logger, sbom Sbom, graphs [
 }
 
 // componentLabelIndex maps each package, by normalised name and exact
-// version, to the labels of the artifact chosen from its distributions. Only
-// an export that is not a JSON document with a components array fails it.
-//
-// The converter's nodes carry only a name and version, so two components that
-// share them cannot be told apart on the graph. When their labels differ,
-// neither is labeled: naming one artifact for both would put the wrong hash
-// on one of them. The root component takes part too, since a project can
-// share a name@version with a registry package.
+// version, to its artifact's labels. Components sharing a name@version with
+// different labels, the root included, are left unlabeled.
 func componentLabelIndex(sbom Sbom) (map[string]componentmetadata.Labels, error) {
 	var doc exportReferences
 	if err := json.Unmarshal(sbom, &doc); err != nil {
@@ -129,12 +119,7 @@ func componentLabelIndex(sbom Sbom) (map[string]componentmetadata.Labels, error)
 }
 
 // artifactLabelsFor labels a component with the hashes and URL of the file
-// selectPythonArtifact picks from its distributions. Workspace members and
-// path, git, directory and editable sources list none and get no labels.
-//
-// When the chosen file's URL is rejected (an auth segment, or a file:// URL)
-// its hash is still labeled: it describes the selected file all the same, as
-// in the other producers.
+// selectPythonArtifact picks. A rejected URL still keeps its hash.
 func artifactLabelsFor(c *componentReferences) componentmetadata.Labels {
 	labels := componentmetadata.Labels{}
 	var files []pythonArtifact
