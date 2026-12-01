@@ -114,7 +114,7 @@ func (c *componentLabeler) labelAssetsGraph(ctx context.Context, graph *godepgra
 	})
 }
 
-// labelFrameworkGraph labels a packages.config or project.json project's graph
+// labelFrameworkGraph labels a packages.config project's graph
 // from its packages folder, with the .nupkg's hash only. NuGet writes
 // .nupkg.metadata only when it extracts into the v3 global packages folder
 // (NuGet.Client's PackageExtractor.InstallFromSourceAsync), never into a
@@ -178,8 +178,9 @@ func labelNodes(graph *godepgraph.DepGraph, labelsOf func(name, version string) 
 // .nupkg can be hashed. A folder whose sidecar is malformed does not stop the
 // search, so a valid hash in a later folder is still found. The URL comes from
 // the .nupkg.metadata in the folder the hash came from, so both describe the
-// same file; with no hash, from the first folder that holds the package at all.
-// This matches snyk-nuget-plugin's packageReferenceLabels.
+// same file; with no hash, from the first folder whose .nupkg.metadata names a
+// feed, so a package whose files were removed still gets its URL. This matches
+// snyk-nuget-plugin's packageReferenceLabels.
 func (c *componentLabeler) globalPackageLabels(ctx context.Context, folders []string, name, version string) componentmetadata.Labels {
 	id, ver := strings.ToLower(name), strings.ToLower(version)
 	if !safePathSegments(id, ver) {
@@ -197,14 +198,16 @@ func (c *componentLabeler) globalPackageLabels(ctx context.Context, folders []st
 	}
 
 	labels := componentmetadata.Labels{}
-	hashed, ok := c.firstHashed(ctx, labels, candidates)
-	if !ok {
-		hashed, ok = firstInstalled(candidates)
-	}
-
-	if ok {
+	if hashed, ok := c.firstHashed(ctx, labels, candidates); ok {
 		if source, found := c.feedSource(ctx, hashed); found {
 			labels.AddDistributionURL(distributionURL(source, name, version))
+		}
+	} else {
+		for _, candidate := range candidates {
+			if source, found := c.feedSource(ctx, candidate); found {
+				labels.AddDistributionURL(distributionURL(source, name, version))
+				break
+			}
 		}
 	}
 
@@ -235,18 +238,6 @@ func (c *componentLabeler) firstHashed(ctx context.Context, labels componentmeta
 	return artifact{}, false
 }
 
-// firstInstalled returns the first candidate holding a .nupkg.sha512 or
-// .nupkg. Metadata alone is not an artifact, so it is not enough.
-func firstInstalled(candidates []artifact) (artifact, bool) {
-	for _, candidate := range candidates {
-		if isRegularFile(candidate.path(sha512SidecarExt)) || isRegularFile(candidate.path(nupkgExt)) {
-			return candidate, true
-		}
-	}
-
-	return artifact{}, false
-}
-
 // safePathSegments rejects names that would step outside the package folder.
 // NuGet ids and versions never contain separators, but these come from files
 // in the scanned repository.
@@ -258,11 +249,6 @@ func safePathSegments(segments ...string) bool {
 	}
 
 	return true
-}
-
-func isRegularFile(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular()
 }
 
 // artifactLabels returns the hash of one packages folder .nupkg.

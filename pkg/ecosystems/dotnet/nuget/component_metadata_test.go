@@ -252,6 +252,28 @@ func TestComponentMetadata_UnexpectedLabelFieldShapesStillParse(t *testing.T) {
 			assert.NotContains(t, graphJSON(t, scanWith(t, Plugin{}, dir, withMetadata())), "hash:")
 		})
 	}
+
+	// One malformed libraries entry costs only that package its labels.
+	for name, edit := range map[string]func(assets map[string]any){
+		"a library type that is not a string": func(assets map[string]any) {
+			object(t, assets, "libraries", "Castle.Core/4.4.1")["type"] = 1
+		},
+		"a library given as a string": func(assets map[string]any) {
+			object(t, assets, "libraries")["Castle.Core/4.4.1"] = "package"
+		},
+	} {
+		t.Run(name+" leaves the other packages labeled", func(t *testing.T) {
+			dir, first, _ := restoredProject(t)
+			install(t, first, castleCore)
+			install(t, first, specialized)
+			editAssets(t, dir, edit)
+
+			labels := labelsByNode(scanWith(t, Plugin{}, dir, withMetadata()))
+
+			assert.Nil(t, labels[castleNodeID])
+			assert.Contains(t, labels[specializedNodeID], "hash:sha-512")
+		})
+	}
 }
 
 func TestComponentMetadata_SHA512Sidecar(t *testing.T) {
@@ -339,15 +361,36 @@ func TestComponentMetadata_NupkgFallback(t *testing.T) {
 }
 
 func TestComponentMetadata_NothingInstalled(t *testing.T) {
-	dir, first, _ := restoredProject(t)
-	// Metadata alone is not an artifact: without the package file or its hash
-	// there is nothing the labels would describe.
-	writeSource(t, filepath.Join(first, filepath.FromSlash(castleCore)), "https://api.nuget.org/v3/index.json")
+	dir, _, _ := restoredProject(t)
 
 	labels := labelsByNode(scanWith(t, Plugin{}, dir, withMetadata()))
 
 	assert.Nil(t, labels[castleNodeID])
 	assert.Nil(t, labels[specializedNodeID])
+}
+
+// With no hash in any folder, the URL comes from the first folder whose
+// .nupkg.metadata names a feed, as snyk-nuget-plugin does.
+func TestComponentMetadata_URLWithoutHash(t *testing.T) {
+	t.Run("metadata alone gives the URL", func(t *testing.T) {
+		dir, first, _ := restoredProject(t)
+		writeSource(t, filepath.Join(first, filepath.FromSlash(castleCore)), "https://api.nuget.org/v3/index.json")
+
+		labels := labelsByNode(scanWith(t, Plugin{}, dir, withMetadata()))
+
+		assert.Equal(t, map[string]string{"distribution:url": castleCoreNuGetOrgURL}, labels[castleNodeID])
+		assert.Nil(t, labels[specializedNodeID])
+	})
+
+	t.Run("the first folder with metadata wins over a later malformed sidecar", func(t *testing.T) {
+		dir, first, second := restoredProject(t)
+		writeSource(t, filepath.Join(first, filepath.FromSlash(castleCore)), customFeedIndex)
+		write(t, install(t, second, castleCore), "castle.core.4.4.1"+sha512SidecarExt, "not base64!")
+
+		labels := labelsByNode(scanWith(t, Plugin{}, dir, withMetadata()))
+
+		assert.Equal(t, map[string]string{"distribution:url": customFeedIndex}, labels[castleNodeID])
+	})
 }
 
 // D1: a .nupkg that is a device rather than a file, beside a sidecar that
@@ -418,8 +461,8 @@ func TestComponentMetadata_ProjectReferencesAreNotLabeled(t *testing.T) {
 	assert.NotEmpty(t, labels[specializedNodeID]["hash:sha-512"])
 }
 
-// packages.config and project.json folders are hash-only: NuGet writes
-// .nupkg.metadata only into the v3 global packages folder.
+// packages.config folders are hash-only: NuGet writes .nupkg.metadata only
+// into the v3 global packages folder.
 func TestComponentMetadata_PackagesConfig(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, packagesConfigFile, packagesConfigManifest)
@@ -435,6 +478,27 @@ func TestComponentMetadata_PackagesConfig(t *testing.T) {
 		"hash:sha-512": fileSHA512(t, filepath.Join(packageDir(folder, jquery), "jQuery.3.2.1.nupkg")),
 	}, labels["jQuery@3.2.1"])
 	assert.Nil(t, labels["Newtonsoft.Json@10.0.3"], "declared but not installed")
+}
+
+// project.json restores into the v3 global packages folder, so a packages
+// folder beside it says nothing about what it restored, and it is left
+// unlabeled, as snyk-nuget-plugin leaves it.
+func TestComponentMetadata_ProjectJSONIsNotLabeled(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "app/"+projectJSONFile, projectJSONManifest)
+	write(t, dir, "app/App.csproj", csprojNet45)
+	folder := filepath.Join(dir, packagesFolderName)
+	writeNupkg(t, folder, declaredPackage{"Newtonsoft.Json", "8.0.3"}, zipEntry{"Newtonsoft.Json.nuspec", []byte(nuspecWith(""))})
+
+	options := ecosystems.NewPluginOptions().
+		WithTargetFile("app/" + projectJSONFile).
+		WithPackagesFolder(folder).
+		WithIncludeComponentMetadata(true)
+	graph := graphJSON(t, scanWith(t, Plugin{}, dir, options))
+
+	assert.Contains(t, graph, "Newtonsoft.Json")
+	assert.NotContains(t, graph, "hash:")
+	assert.NotContains(t, graph, "distribution:url")
 }
 
 func TestComponentMetadata_DistributionURL(t *testing.T) {

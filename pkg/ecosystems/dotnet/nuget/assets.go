@@ -175,13 +175,13 @@ func (a *projectAssets) UnmarshalJSON(data []byte) error {
 	a.Logs = raw.Logs
 	// packageFolders and libraries feed only component metadata labels. They
 	// are decoded leniently, so a shape the graph never needed cannot fail the
-	// file: an unexpected one leaves them empty and the packages unlabeled.
+	// file. An unexpected packageFolders leaves every package unlabeled; an
+	// unexpected libraries entry leaves only that package unlabeled, as
+	// snyk-nuget-plugin does.
 	if json.Unmarshal(raw.PackageFolders, &a.PackageFolders) != nil {
 		a.PackageFolders = orderedMap[json.RawMessage]{}
 	}
-	if json.Unmarshal(raw.Libraries, &a.Libraries) != nil {
-		a.Libraries = nil
-	}
+	a.Libraries = decodeLibraries(raw.Libraries)
 	a.projectPresent = len(raw.Project) > 0 && string(raw.Project) != "null"
 
 	if a.projectPresent {
@@ -191,6 +191,25 @@ func (a *projectAssets) UnmarshalJSON(data []byte) error {
 	}
 
 	return nil
+}
+
+// decodeLibraries decodes each libraries entry on its own, dropping only the
+// entries whose shape is unexpected.
+func decodeLibraries(data json.RawMessage) map[string]assetsLibrary {
+	var entries map[string]json.RawMessage
+	if json.Unmarshal(data, &entries) != nil {
+		return nil
+	}
+
+	libraries := make(map[string]assetsLibrary, len(entries))
+	for key, entry := range entries {
+		var library assetsLibrary
+		if json.Unmarshal(entry, &library) == nil {
+			libraries[key] = library
+		}
+	}
+
+	return libraries
 }
 
 // readProjectAssets loads, parses and validates a project.assets.json.

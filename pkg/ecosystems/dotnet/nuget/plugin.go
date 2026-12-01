@@ -739,7 +739,12 @@ func (p Plugin) emitFrameworkResult(
 		return deferToLegacy(ctx, log, targetFile, err)
 	}
 
-	labeler.labelFrameworkGraph(ctx, graph, installed, packagesFolder)
+	// project.json restores into the v3 global packages folder, not the
+	// packages folder this resolves from, so it is left unlabeled, as
+	// snyk-nuget-plugin leaves it.
+	if filepath.Base(file.Path) != projectJSONFile {
+		labeler.labelFrameworkGraph(ctx, graph, installed, packagesFolder)
+	}
 
 	result := p.newResult(identityFile, claimed, rootName, framework.original)
 	result.DepGraph = graph
