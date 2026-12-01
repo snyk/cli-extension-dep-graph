@@ -370,7 +370,7 @@ func TestPipfile_ToRequirements(t *testing.T) {
 func wantFileURL(path string) string { return "file://" + path }
 
 // Without the component-metadata flag, a file entry resolves by name with its
-// extras, exactly as before the flag existed.
+// extras.
 func TestPipfile_ToPackageNames_FileEntryKeepsExtras(t *testing.T) {
 	p := &Pipfile{Packages: map[string]interface{}{
 		"pkg": map[string]interface{}{"file": "https://files.example/pkg-1.0.tar.gz", "extras": []interface{}{"cli"}},

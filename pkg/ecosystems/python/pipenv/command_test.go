@@ -114,7 +114,7 @@ func TestPlugin_TargetFileScoping(t *testing.T) {
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "requirements.txt"), []byte("alpha==1.0\n"), 0o600))
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "setup.py"), []byte(""), 0o600))
 
-			// Without the flag --file is used as given, as before.
+			// Without the flag --file is used as given.
 			opts := ecosystems.NewPluginOptions().WithTargetFile(tt.file)
 			results, err := scatest.Run(t.Context(), Plugin{}, logger.Nop(), dir, opts)
 			require.NoError(t, err)
@@ -135,7 +135,7 @@ func TestPlugin_TargetFileScoping(t *testing.T) {
 // The same working-directory rule as the pip plugin. With the flag: pip runs
 // in the scan root under --file and in the Pipfile's directory for an
 // --all-projects sub-manifest, and the version probe runs where pip does.
-// Without it both run in the process's working directory, as before.
+// Without it both run in the process's working directory.
 func TestPlugin_WorkingDirectory(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
@@ -193,8 +193,8 @@ func TestPlugin_LocalPathEntries(t *testing.T) {
 		flag, present      bool
 		wantDirect, wantBy bool
 	}{
-		{name: "flag off, path missing: resolved by name as before", wantBy: true},
-		{name: "flag off, path present: resolved by name as before", present: true, wantBy: true},
+		{name: "flag off, path missing: resolved by name", wantBy: true},
+		{name: "flag off, path present: resolved by name", present: true, wantBy: true},
 		{name: "flag on, path present: resolved from disk", flag: true, present: true, wantDirect: true},
 		{name: "flag on, path missing: left out, project still resolves", flag: true},
 	} {

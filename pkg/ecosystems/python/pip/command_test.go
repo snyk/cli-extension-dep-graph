@@ -127,7 +127,7 @@ func TestPlugin_TargetFileScoping(t *testing.T) {
 // with `-e .` names the root project), and a sub-manifest found by
 // --all-projects resolves from its own directory. The version probe runs
 // where pip does. Without the flag both run in the process's working
-// directory, as before.
+// directory.
 func TestPlugin_WorkingDirectory(t *testing.T) {
 	cwd, err := os.Getwd()
 	require.NoError(t, err)
@@ -176,7 +176,7 @@ func TestPlugin_WorkingDirectory(t *testing.T) {
 // With the flag and --all-projects, each project reports the Python version
 // of the interpreter its own pip run used, probed once per directory: a
 // nested project's .python-version (pyenv) selects a different one. Without
-// the flag there is one probe in the process's working directory, as before.
+// the flag there is one probe in the process's working directory.
 func TestPlugin_PythonVersionPerWorkingDirectory(t *testing.T) {
 	for _, include := range []bool{true, false} {
 		dir := t.TempDir()
@@ -215,12 +215,12 @@ func TestPlugin_PythonVersionPerWorkingDirectory(t *testing.T) {
 			for file, version := range got {
 				assert.Equal(t, "3.12.1", version, file)
 			}
-			assert.Equal(t, 1, probes, "flag off: a single probe, as before")
+			assert.Equal(t, 1, probes, "flag off: a single probe")
 		}
 	}
 }
 
-// Without the flag a missing interpreter fails the plugin, as on main. With it,
+// Without the flag a missing interpreter fails the plugin. With it,
 // each project whose probe failed gets that error on its own result, so its
 // siblings still resolve.
 func TestPlugin_MissingInterpreter(t *testing.T) {
@@ -270,7 +270,7 @@ func TestPlugin_FlagOffDiscoveryAndIdentity(t *testing.T) {
 	}
 	got, err := Plugin{}.discoverRequirementsFiles(t.Context(), logger.Nop(), dir, ecosystems.NewPluginOptions().WithAllProjects(true))
 	require.NoError(t, err)
-	assert.Len(t, got, 2, "node_modules is not excluded, as on main")
+	assert.Len(t, got, 2, "node_modules is not excluded")
 
 	fakePython(t, reportJSON(`{"url":"https://h/a.whl"}`))
 	results, err := scatest.Run(t.Context(), Plugin{}, logger.Nop(), dir, ecosystems.NewPluginOptions())

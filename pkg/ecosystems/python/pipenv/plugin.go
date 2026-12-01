@@ -62,9 +62,8 @@ func (p Plugin) BuildDepGraphsFromDir(
 		log = logger.Nop()
 	}
 
-	// With component metadata requested, --file claims only a Pipfile: the
-	// legacy plugin owns requirements.txt and setup.py. Without the flag,
-	// --file is used as given, as before.
+	// With component metadata, --file claims only a Pipfile; the legacy plugin
+	// owns the rest. Without it, --file is used as given.
 	if tf := options.Global.TargetFile; tf != nil && options.Global.IncludeComponentMetadata &&
 		filepath.Base(*tf) != pipfileFile {
 		log.Info(ctx, "Skipping pipenv plugin", logger.Attr("targetFile", *tf), logger.Attr("reason", "not a 'Pipfile'"))
@@ -226,15 +225,10 @@ func (p Plugin) buildDepGraphFromPipfile(
 		return ecosystems.SCAResult{}, fmt.Errorf("failed to get pip install report: %w", err)
 	}
 
-	// Convert report to dependency graph
-	// Labels come from the pip report, which names the file pip picked.
-	// Pipfile.lock's hashes name no file, so they are not used.
-	// A VCS entry is resolved by name from the index, so the file pip
-	// reports is not the one the Pipfile names: it gets no labels.
-	graphOpts := pip.GraphOptions(options)
-	if options.Global.IncludeComponentMetadata {
-		graphOpts = append(graphOpts, pip.WithoutComponentMetadataFor(pipfile.VCSEntries(options.Global.IncludeDev)...))
-	}
+	// Labels come from the pip report. A VCS entry is resolved by name from the
+	// index, so the file pip reports isn't the one the Pipfile names.
+	graphOpts := append(pip.GraphOptions(options),
+		pip.WithoutComponentMetadataFor(pipfile.VCSEntries(options.Global.IncludeDev)...))
 	depGraph, err := report.ToDependencyGraph(ctx, log, projectName, graphOpts...)
 	if err != nil {
 		return ecosystems.SCAResult{}, fmt.Errorf("failed to convert pip report to dependency graph: %w", err)
@@ -280,18 +274,17 @@ func (p Plugin) getInstallReport(
 	options *ecosystems.SCAPluginOptions,
 ) (*pip.Report, error) {
 	includeDevDeps := options.Global.IncludeDev
-	// Get package names without version specifiers
-	// Without the flag, keep the by-name resolution of path and file
-	// entries unchanged: isolated builds copy only the Pipfile and its lock,
-	// so those paths do not exist there. Fixing it is tracked separately.
-	packages := pipfile.ToPackageNames(includeDevDeps)
+	// Without component metadata, path and file entries are resolved by name.
+	var packages []string
 	if options.Global.IncludeComponentMetadata {
 		var dropped []string
 		packages, dropped = pipfile.ToRequirements(includeDevDeps, pipfileDir)
 		for _, name := range dropped {
-			log.Info(ctx, "Leaving out a Pipfile entry whose local path is not a Python project",
-				logger.Attr("package", name), logger.Attr("reason", "path or file missing"))
+			log.Info(ctx, "Leaving out a Pipfile entry whose local path is missing or not a Python project",
+				logger.Attr("package", name), logger.Attr("reason", "path missing or not a Python project"))
 		}
+	} else {
+		packages = pipfile.ToPackageNames(includeDevDeps)
 	}
 	if len(packages) == 0 {
 		// Return empty report for empty Pipfile (creates depgraph with just root node)

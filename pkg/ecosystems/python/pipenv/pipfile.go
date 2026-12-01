@@ -172,18 +172,10 @@ func withExtras(name string, spec map[string]interface{}) string {
 	return name
 }
 
-// ToRequirements is ToPackageNames for pip's dry run with component
-// metadata. Path and file entries become PEP 508 direct references
-// (`name @ file:///abs/dir`, or the URL a file entry gives), resolved
-// relative to pipfileDir, so pip builds them from disk rather than resolving
-// their name from an index: by name, a local `utils` resolves to an
-// unrelated index package, with its hash. This matches snyk-python-plugin,
-// which reports the locally installed project.
-//
-// An entry whose local path is not a Python project (no pyproject.toml,
-// setup.py or setup.cfg) or whose file does not exist is returned in dropped
-// instead: isolated builds copy only the Pipfile and its lock, and pip would
-// fail the whole project on it. Both lists are sorted.
+// ToRequirements is ToPackageNames with path and file entries as PEP 508
+// direct references relative to pipfileDir, so pip builds them from disk
+// instead of resolving the name from an index. Entries whose path is missing
+// or isn't a Python project are returned in dropped. Both lists are sorted.
 func (p *Pipfile) ToRequirements(includeDevDeps bool, pipfileDir string) (reqs, dropped []string) {
 	add := func(pkgs map[string]interface{}) {
 		for name, spec := range pkgs {

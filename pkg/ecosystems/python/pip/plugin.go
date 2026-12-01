@@ -62,10 +62,8 @@ func (p Plugin) BuildDepGraphsFromDir(
 		log = logger.Nop()
 	}
 
-	// With component metadata requested, --file claims only requirements.txt:
-	// the legacy plugin owns Pipfile, setup.py and non-standard requirements
-	// names (those need --package-manager=pip there). Without the flag,
-	// --file is used as given, as before.
+	// With component metadata, --file claims only requirements.txt; the legacy
+	// plugin owns the rest. Without it, --file is used as given.
 	if tf := options.Global.TargetFile; tf != nil && options.Global.IncludeComponentMetadata &&
 		filepath.Base(*tf) != requirementsFile {
 		log.Info(ctx, "Skipping pip plugin", logger.Attr("targetFile", *tf), logger.Attr("reason", "not a 'requirements.txt' file"))
@@ -265,16 +263,10 @@ func GraphOptions(options *ecosystems.SCAPluginOptions) []GraphOption {
 	return nil
 }
 
-// WorkingDir is where pip runs for a manifest; empty means the process's
-// working directory, which is what it is without component metadata, as
-// before. pip resolves bare and -e paths in a requirements file (`-e .`,
-// `./pkg`) against its working directory, while -r and -c are relative to
-// the file, so with the flag a wrong directory means a wrong hash.
-//
-// With the flag, under --file or for a manifest at the root, that is the
-// scan root, as when the CLI runs from it: `--file=deploy/requirements.txt`
-// containing `-e .` names the root project. A sub-manifest found by
-// --all-projects resolves from its own directory, as it would when run there.
+// WorkingDir is where pip runs for a manifest, since pip resolves `-e .` and
+// bare paths against it. Without component metadata it is empty (the
+// process's working directory); with it, the scan root, or the manifest's own
+// directory for a sub-manifest found by --all-projects.
 func WorkingDir(root string, file discovery.FindResult, options *ecosystems.SCAPluginOptions) string {
 	if !options.Global.IncludeComponentMetadata {
 		return ""
@@ -295,16 +287,9 @@ type PythonVersion struct {
 	Err     error
 }
 
-// PythonVersionsByWorkingDir probes the Python version once in each distinct
-// directory pip will run in (see WorkingDir), so a project's reported version
-// comes from the interpreter its pip run used: under pyenv shims a nested
-// project's .python-version can select a different one. Without component
-// metadata every file maps to the process's working directory, so this is the
-// single probe it always was.
-//
-// A failed probe is recorded rather than returned, so the caller decides
-// whether it fails the plugin (without the flag, as on main) or only the
-// projects in that directory (with it).
+// PythonVersionsByWorkingDir probes the Python version once per directory pip
+// will run in (see WorkingDir). A failed probe is recorded, not returned, so
+// the caller decides what it fails.
 func PythonVersionsByWorkingDir(root string, files []discovery.FindResult, options *ecosystems.SCAPluginOptions) map[string]PythonVersion {
 	versions := make(map[string]PythonVersion, 1)
 	for _, file := range files {
@@ -318,9 +303,9 @@ func PythonVersionsByWorkingDir(root string, files []discovery.FindResult, optio
 	return versions
 }
 
-// PluginProbeError is the probe failure that fails the whole plugin: any, when
-// component metadata is off, as on main; none when it is on, since each
-// project then carries its own directory's failure.
+// PluginProbeError returns the probe failure that fails the whole plugin: any
+// failure without component metadata, none with it (each project then carries
+// its own directory's failure).
 func PluginProbeError(versions map[string]PythonVersion, options *ecosystems.SCAPluginOptions) error {
 	if options.Global.IncludeComponentMetadata {
 		return nil

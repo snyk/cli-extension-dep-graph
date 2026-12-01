@@ -35,14 +35,8 @@ func WithoutComponentMetadataFor(names ...string) GraphOption {
 	}
 }
 
-// componentLabels describes the exact file pip picked on this machine, so two
-// machines may label one requirements file differently. That is deliberate:
-// unlike poetry and uv, which choose among the files a lockfile lists, the
-// report names the one archive pip would install.
-//
-// Only archive installs are labeled. A VCS or directory install's URL names
-// a repository or folder rather than a file, and has no archive hash. A local
-// archive keeps its hash; SanitizeURL rejects its file: URL.
+// componentLabels labels the archive pip picked on this machine. VCS and
+// directory installs get no labels; a local archive keeps its hash only.
 func (item *InstallItem) componentLabels() componentmetadata.Labels {
 	labels := componentmetadata.Labels{}
 	di := item.DownloadInfo
