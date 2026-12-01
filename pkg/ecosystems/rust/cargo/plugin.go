@@ -298,12 +298,8 @@ func (p Plugin) buildMemberResult(
 }
 
 // componentLabels reads Cargo.lock for --include-component-metadata. Without
-// the flag it returns nil before touching the file.
-//
-// An unreadable, oversized or malformed lockfile yields no labels rather than
-// an error result: the labels are optional enrichment of a graph cargo tree
-// has already resolved, so failing the scan would cost the user their
-// dependencies for want of a checksum.
+// the flag it returns nil before touching the file. A lockfile that can't be
+// read yields no labels, not an error.
 func (p Plugin) componentLabels(
 	ctx context.Context,
 	log logger.Logger,

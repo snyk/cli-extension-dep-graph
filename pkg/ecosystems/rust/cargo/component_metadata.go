@@ -63,16 +63,8 @@ func buildComponentLabels(
 }
 
 // distributionURL builds the .crate download URL for a registry package. Git
-// and path packages have no registry source and get none.
-//
-// Alternative registries get a URL only through a sparse index: cargo caches
-// config.json for sparse indexes, but its git index checkouts hold only .git
-// and .cache, so a git-index registry gets its hash and no URL rather than a
-// dl borrowed from another registry on the same host.
-//
-// The URL is sanitized by componentmetadata.SanitizeURL, which drops
-// credentials, query and fragment. Other path-embedded tokens (Cloudsmith
-// style) are not stripped, as in poetry.
+// and path packages get none, and so do alternative registries with a git
+// index, since cargo caches config.json only for sparse indexes.
 func distributionURL(p lockPackage, configs *registryConfigs) (string, bool) {
 	var dl string
 	switch {
@@ -152,19 +144,9 @@ func cratePrefix(name string) string {
 }
 
 // registryConfigs finds the dl value of sparse alternative registries from
-// the config.json cargo caches under $CARGO_HOME/registry/index/<dir>/. It
-// never touches the network: an uncached registry yields no URL.
-//
-// Cargo names <dir> "<host>-<16 hex hash>" (short_name in
-// src/cargo/sources/registry/mod.rs), with the host as the url crate prints
-// it, so IPv6 hosts keep their brackets. The hash is of cargo's internal
-// SourceId and has changed between cargo releases, so it is not recomputed.
-// Instead every dir whose name matches the host, compared case-insensitively
-// because cargo keeps the host's original case, must have a readable
-// config.json with the same dl. Two dirs can be one registry cached by two
-// cargo releases, or two registries on one host; when their dl values agree
-// the URL is the same either way, and when they differ, or one cannot be read,
-// which one is this source cannot be told.
+// the config.json cargo caches under $CARGO_HOME/registry/index/<host>-<hash>/,
+// without touching the network. Every cached dir for the host must agree on dl,
+// or the registry gets no URL.
 type registryConfigs struct {
 	cargoHome string
 	cache     map[string]registryDL

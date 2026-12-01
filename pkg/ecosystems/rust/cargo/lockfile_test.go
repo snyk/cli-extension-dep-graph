@@ -8,11 +8,8 @@ import (
 )
 
 const (
-	cratesIOGit      = "registry+https://github.com/rust-lang/crates.io-index"
-	cratesIOSparse   = "sparse+https://index.crates.io/"
-	itoaChecksum     = "49f1f14873335454500d59611f1cf4a4b0f786f9ac11f4312a78e4cf2566695b"
-	serdeChecksum    = "25dd9975e68d0cb5aa1120c288333fc98731bd1dd12f561e468ea4728c042b89"
-	lazyStaticSHA256 = "bbd2bcb4c963f2ddae06a2efc7e9f3591312473c50c6685e1f298068316e66fe"
+	itoaChecksum  = "49f1f14873335454500d59611f1cf4a4b0f786f9ac11f4312a78e4cf2566695b"
+	serdeChecksum = "25dd9975e68d0cb5aa1120c288333fc98731bd1dd12f561e468ea4728c042b89"
 )
 
 func TestParseLockFile_V4(t *testing.T) {
@@ -41,7 +38,7 @@ source = "git+https://github.com/example/gitdep?branch=main#0123456789abcdef"
 	pkgs, err := parseLockFile(data)
 	require.NoError(t, err)
 	assert.Equal(t, []lockPackage{
-		{Name: "itoa", Version: "1.0.11", Source: cratesIOGit, Checksum: itoaChecksum},
+		{Name: "itoa", Version: "1.0.11", Source: cratesIOGitSource, Checksum: itoaChecksum},
 		{Name: "my-app", Version: "0.1.0"},
 		{Name: "gitdep", Version: "0.2.0", Source: "git+https://github.com/example/gitdep?branch=main#0123456789abcdef"},
 	}, pkgs)
@@ -60,7 +57,7 @@ checksum = "25dd9975e68d0cb5aa1120c288333fc98731bd1dd12f561e468ea4728c042b89"
 	pkgs, err := parseLockFile(data)
 	require.NoError(t, err)
 	assert.Equal(t, []lockPackage{
-		{Name: "serde", Version: "1.0.193", Source: cratesIOSparse, Checksum: serdeChecksum},
+		{Name: "serde", Version: "1.0.193", Source: cratesIOSparseSource, Checksum: serdeChecksum},
 	}, pkgs)
 }
 
@@ -93,9 +90,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 	pkgs, err := parseLockFile(data)
 	require.NoError(t, err)
 	assert.Equal(t, []lockPackage{
-		{Name: "itoa", Version: "1.0.11", Source: cratesIOGit, Checksum: itoaChecksum},
+		{Name: "itoa", Version: "1.0.11", Source: cratesIOGitSource, Checksum: itoaChecksum},
 		{Name: "my-app", Version: "0.1.0"},
-		{Name: "serde", Version: "1.0.193", Source: cratesIOGit},
+		{Name: "serde", Version: "1.0.193", Source: cratesIOGitSource},
 	}, pkgs)
 }
 

@@ -27,17 +27,13 @@ type rawLockFile struct {
 		Checksum string `toml:"checksum"`
 	} `toml:"package"`
 	// Metadata holds version 1 lockfiles' checksums, keyed
-	// "checksum <name> <version> (<source>)". Cargo 1.41 moved them onto
-	// each package; reading both keeps lockfiles from older toolchains
-	// covered at the cost of one map lookup.
+	// "checksum <name> <version> (<source>)".
 	Metadata map[string]string `toml:"metadata"`
 }
 
 const v1ChecksumKeyPrefix = "checksum "
 
-// maxLockFileSize bounds the bytes handed to the TOML parser. Real lockfiles
-// of thousands of crates are a few MiB; the cap keeps a crafted file from
-// exhausting memory should one ever reach the parser.
+// maxLockFileSize bounds the bytes handed to the TOML parser.
 const maxLockFileSize = 16 << 20
 
 var errLockFileTooLarge = errors.New("lockfile exceeds the size limit")

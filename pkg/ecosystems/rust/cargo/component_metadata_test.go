@@ -172,8 +172,8 @@ func TestBuildComponentLabels(t *testing.T) {
 	writeRegistryConfig(t, home, "query.example-0123456789abcdef", `{"dl":"https://dl.query.example/download?crate={crate}&v={version}"}`)
 
 	pkgs := []lockPackage{
-		{Name: "itoa", Version: "1.0.11", Source: cratesIOGit, Checksum: itoaChecksum},
-		{Name: "serde", Version: "1.0.193", Source: cratesIOSparse, Checksum: serdeChecksum},
+		{Name: "itoa", Version: "1.0.11", Source: cratesIOGitSource, Checksum: itoaChecksum},
+		{Name: "serde", Version: "1.0.193", Source: cratesIOSparseSource, Checksum: serdeChecksum},
 		{Name: "MyCrate", Version: "2.0.0", Source: "sparse+https://templated.example/index/", Checksum: serdeChecksum},
 		{Name: "plaincrate", Version: "0.3.0", Source: "sparse+https://plain.example/index/", Checksum: itoaChecksum},
 		// A git-index alt registry: cargo caches no config.json for it, so
@@ -185,11 +185,11 @@ func TestBuildComponentLabels(t *testing.T) {
 		{Name: "uncached", Version: "0.1.0", Source: "sparse+https://uncached.example/index/", Checksum: itoaChecksum},
 		{Name: "gitdep", Version: "0.2.0", Source: "git+https://github.com/example/gitdep?branch=main#0123456789abcdef"},
 		{Name: "pathdep", Version: "0.1.0"},
-		{Name: "dup", Version: "1.0.0", Source: cratesIOGit, Checksum: itoaChecksum},
+		{Name: "dup", Version: "1.0.0", Source: cratesIOGitSource, Checksum: itoaChecksum},
 		{Name: "dup", Version: "1.0.0", Source: "sparse+https://plain.example/index/", Checksum: serdeChecksum},
 		// A workspace member: no source, no checksum.
 		{Name: "my-app", Version: "0.1.0"},
-		{Name: "badsum", Version: "1.0.0", Source: cratesIOGit, Checksum: "not-hex"},
+		{Name: "badsum", Version: "1.0.0", Source: cratesIOGitSource, Checksum: "not-hex"},
 	}
 	got := buildComponentLabels(pkgs, newRegistryConfigs(home))
 
