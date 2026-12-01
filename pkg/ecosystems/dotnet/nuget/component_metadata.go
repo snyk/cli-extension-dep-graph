@@ -53,15 +53,10 @@ type artifact struct {
 
 func (a artifact) path(suffix string) string { return filepath.Join(a.dir, a.stem+suffix) }
 
-// componentLabeler attaches component-metadata labels for one scan. It exists
-// only when --include-component-metadata is set; a nil labeler means the flag
-// is off, and the graph is left exactly as built.
-//
-// It never touches the network. A feed other than nuget.org is labeled with
-// its service index URL, as snyk-nuget-plugin does, rather than fetching the
-// index for the file URL: the source comes from a file in the scanned
-// repository, so fetching it would let a repository make the scanner request
-// any URL it names.
+// componentLabeler attaches component-metadata labels for one scan; nil means
+// the flag is off. It never touches the network, so a feed other than
+// nuget.org is labeled with its service index URL: fetching a URL named in the
+// scanned repository would let the repository choose what the scanner requests.
 type componentLabeler struct {
 	log logger.Logger
 	// labels caches each artifact's labels, since the same package recurs
@@ -116,10 +111,8 @@ func (c *componentLabeler) labelAssetsGraph(ctx context.Context, graph *godepgra
 
 // labelFrameworkGraph labels a packages.config project's graph
 // from its packages folder, with the .nupkg's hash only. NuGet writes
-// .nupkg.metadata only when it extracts into the v3 global packages folder
-// (NuGet.Client's PackageExtractor.InstallFromSourceAsync), never into a
-// packages.config folder, so there is no recorded feed to name. Falling back
-// to the nuget.config sources is a follow-up.
+// .nupkg.metadata only into the v3 global packages folder, never into a
+// packages.config folder, so there is no recorded feed to name.
 //
 // Only installed packages are looked up: a node for a package that is not
 // installed names no file on disk.
@@ -152,8 +145,7 @@ func (c *componentLabeler) labelFrameworkGraph(
 // Only a package's own node, whose ID is pkgNodeID of its name and version,
 // is labeled. That leaves out the root, which is the project, and every
 // pruned stub, whose ID carries prunedNodeSuffix: its full node is in the same
-// graph and carries the labels. snyk-mvn-plugin leaves its pruned nodes the
-// same way, and sbom-export folds a pruned stub into the full node.
+// graph and carries the labels.
 func labelNodes(graph *godepgraph.DepGraph, labelsOf func(name, version string) componentmetadata.Labels) {
 	pkgs := make(map[string]godepgraph.PkgInfo, len(graph.Pkgs))
 	for _, pkg := range graph.Pkgs {
@@ -179,8 +171,7 @@ func labelNodes(graph *godepgraph.DepGraph, labelsOf func(name, version string) 
 // search, so a valid hash in a later folder is still found. The URL comes from
 // the .nupkg.metadata in the folder the hash came from, so both describe the
 // same file; with no hash, from the first folder whose .nupkg.metadata names a
-// feed, so a package whose files were removed still gets its URL. This matches
-// snyk-nuget-plugin's packageReferenceLabels.
+// feed, so a package whose files were removed still gets its URL.
 func (c *componentLabeler) globalPackageLabels(ctx context.Context, folders []string, name, version string) componentmetadata.Labels {
 	id, ver := strings.ToLower(name), strings.ToLower(version)
 	if !safePathSegments(id, ver) {
@@ -266,9 +257,7 @@ func (c *componentLabeler) artifactLabels(ctx context.Context, a artifact) compo
 }
 
 // addHash prefers the .nupkg.sha512 NuGet wrote, and hashes the .nupkg only
-// when that is absent or unusable. project.assets.json's libraries[*].sha512
-// is never used: it is the package's content hash, which differs from the
-// file's for a signed package.
+// when that is absent or unusable.
 func (c *componentLabeler) addHash(ctx context.Context, labels componentmetadata.Labels, a artifact) {
 	if !c.addSidecarHash(ctx, labels, a) {
 		c.addNupkgHash(ctx, labels, a)

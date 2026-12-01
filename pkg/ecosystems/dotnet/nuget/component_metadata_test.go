@@ -36,8 +36,6 @@ const (
 	// castleCoreSHA512 is the SHA-512 of castle.core.4.4.1.nupkg as downloaded
 	// from nuget.org's flat container on 2026-11-23, computed with
 	// `openssl dgst -sha512`. The fixture's .nupkg.sha512 must decode to it.
-	// libraries["Castle.Core/4.4.1"].sha512 in the assets file does not: that
-	// is the content hash, which differs for a signed package.
 	castleCoreSHA512 = "b27c340df07622abda8543a48c057eb936c9b02b7ed2d6f58e09e33bd5a5f70c" +
 		"7a2ee867127a05697e5a4127ba40494a17ea40080482578328aa8a33ae97aa3a"
 
@@ -226,8 +224,8 @@ func TestComponentMetadata_FlagOffLeavesOutputUnchanged(t *testing.T) {
 }
 
 // packageFolders and libraries feed only the labels. Shapes NuGet never writes
-// but main accepted must still parse, flag off or on, and leave the graph as
-// it was; with the flag on they just leave packages unlabeled.
+// must still parse, flag off or on, and leave the graph unchanged; with the
+// flag on they leave packages unlabeled.
 func TestComponentMetadata_UnexpectedLabelFieldShapesStillParse(t *testing.T) {
 	bare, _, _ := restoredProject(t)
 	want := graphJSON(t, scanWith(t, Plugin{}, bare, ecosystems.NewPluginOptions()))
@@ -393,9 +391,8 @@ func TestComponentMetadata_URLWithoutHash(t *testing.T) {
 	})
 }
 
-// D1: a .nupkg that is a device rather than a file, beside a sidecar that
-// fails to decode, sent the .nupkg fallback into an endless read. Only regular
-// files are read.
+// A .nupkg that is a device rather than a file, beside a sidecar that fails
+// to decode, must not send the .nupkg fallback into an endless read.
 func TestComponentMetadata_NonRegularFilesAreNotRead(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("needs /dev/zero")

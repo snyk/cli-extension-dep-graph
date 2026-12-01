@@ -46,9 +46,7 @@ type projectAssets struct {
 	PackageFolders orderedMap[json.RawMessage]
 
 	// Libraries is read only for --include-component-metadata, for each
-	// entry's type: a project reference has no .nupkg to describe. Its sha512
-	// is deliberately not read: it is the package's content hash, not the
-	// .nupkg's, and the two differ for a signed package.
+	// entry's type: a project reference has no .nupkg to describe.
 	Libraries map[string]assetsLibrary
 
 	// projectPresent records whether the `project` field existed at all, so a
@@ -84,6 +82,8 @@ const assetsLogLevelError = "Error"
 
 // assetsLibrary is one `libraries` entry: "package" for a restored package,
 // "project" for a project reference.
+// assetsLibrary is one libraries entry. Its sha512 is not read: it is the
+// package's content hash, which differs from the .nupkg's for a signed package.
 type assetsLibrary struct {
 	Type string `json:"type"`
 }

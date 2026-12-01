@@ -107,8 +107,6 @@ func (p Plugin) BuildDepGraphsFromDir(
 
 	naming := newProjectNaming(dir, options)
 
-	// Nil unless asked for, which keeps every graph exactly as it was
-	// without the flag.
 	var labeler *componentLabeler
 	if options.Global.IncludeComponentMetadata {
 		labeler = newComponentLabeler(log)
