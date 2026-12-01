@@ -4,21 +4,11 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/snyk/cli-extension-dep-graph/v2/internal/workflow"
-	"github.com/snyk/cli-extension-dep-graph/v2/pkg/configkeys"
 )
 
 const (
 	flagSetName = "depgraph"
 )
-
-// ConfigKeyKeepCallerGraphMode is the internal configuration key a caller sets
-// to have SBOM resolution hand its own graph flags to the legacy CLI instead of
-// forcing the effective graph with errors. It is a configuration key, not a CLI
-// flag.
-//
-// Deprecated: import configkeys.KeepCallerGraphMode, which compiles nothing
-// else from this module.
-const ConfigKeyKeepCallerGraphMode = configkeys.KeepCallerGraphMode
 
 func getFlagSet() *pflag.FlagSet {
 	flagSet := pflag.NewFlagSet(flagSetName, pflag.ExitOnError)

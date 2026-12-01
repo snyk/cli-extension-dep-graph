@@ -317,7 +317,7 @@ func withInputDir(t *testing.T, flags map[string]any, extra ...map[string]any) m
 	return out
 }
 
-var keepCallerGraphMode = map[string]any{ConfigKeyKeepCallerGraphMode: true}
+var keepCallerGraphMode = map[string]any{workflow.ConfigKeyKeepCallerGraphMode: true}
 
 // dropDir removes the input directory, for readable logs.
 func dropDir(args []string) []string {
@@ -388,7 +388,7 @@ func Test_legacyGraphMode_registryKeepsEffectiveGraphWithErrors(t *testing.T) {
 			workflow.FlagPrintOutputJsonlWithErrors: true,
 		}, wantArg: printGraph},
 		graphModeCase{name: "caller sets the keep-caller-graph-mode key", flags: map[string]any{
-			ConfigKeyKeepCallerGraphMode: true, workflow.FlagPrintEffectiveGraph: true,
+			workflow.ConfigKeyKeepCallerGraphMode: true, workflow.FlagPrintEffectiveGraph: true,
 		}, wantArg: printEffectiveGraphWithErrs},
 	)
 	for _, tt := range cases {

@@ -28,5 +28,4 @@ func TestConfigKeys_AreTheKeysTheWorkflowReads(t *testing.T) {
 	}
 
 	assert.Equal(t, workflow.ConfigKeyKeepCallerGraphMode, configkeys.KeepCallerGraphMode)
-	assert.Equal(t, configkeys.KeepCallerGraphMode, ConfigKeyKeepCallerGraphMode)
 }
