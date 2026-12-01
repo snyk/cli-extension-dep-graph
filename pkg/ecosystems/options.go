@@ -33,6 +33,7 @@ type GlobalOptions struct {
 	ForceIncludeWorkspacePackages bool                 `arg:"--internal-uv-workspace-packages"`
 	ProjectName                   *string              `arg:"--project-name"`
 	IncludeProvenance             bool                 `arg:"--include-provenance"`
+	IncludeComponentMetadata      bool                 `arg:"--include-component-metadata"` // Hash and distribution URL labels; see componentmetadata.
 	WorkspacePackage              *string              `arg:"--workspace-package"`
 	// DetectionDepth caps how deep --all-projects discovery walks, counted in
 	// path segments below the scanned root. 0 means unlimited. Parsed by
@@ -325,6 +326,11 @@ func (o *SCAPluginOptions) WithGradleNormalizeDeps(normalizeDeps bool) *SCAPlugi
 
 func (o *SCAPluginOptions) WithIncludeProvenance(includeProvenance bool) *SCAPluginOptions {
 	o.Global.IncludeProvenance = includeProvenance
+	return o
+}
+
+func (o *SCAPluginOptions) WithIncludeComponentMetadata(includeComponentMetadata bool) *SCAPluginOptions {
+	o.Global.IncludeComponentMetadata = includeComponentMetadata
 	return o
 }
 

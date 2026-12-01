@@ -68,9 +68,22 @@ func buildSCAPlugins(
 	}
 	return []ecosystems.SCAPlugin{
 		registry.NativePlugin(),
-		uv.NewPlugin(uv.NewClient(), converter, remoteRepoURL),
+		uv.NewPlugin(uv.NewClient(), converter, remoteRepoURL, uv.WithVersionObserver(reportUvVersion(ctx))),
 		newLegacyPlugin(ctx),
 	}, nil
+}
+
+// analyticsExtensionUvVersion is a CLI analytics field, kept apart from the
+// resolver metadata key so changing one doesn't change the other.
+const analyticsExtensionUvVersion = "uvVersion"
+
+// reportUvVersion adds the uv version to CLI analytics, skipping a missing sink.
+func reportUvVersion(ctx gafworkflow.InvocationContext) func(string) {
+	return func(version string) {
+		if a := ctx.GetAnalytics(); a != nil {
+			a.AddExtensionStringValue(analyticsExtensionUvVersion, version)
+		}
+	}
 }
 
 // newLegacyPlugin builds the legacy fallback in the graph mode the caller asked for.
@@ -205,6 +218,7 @@ func buildPluginOptions(config configuration.Configuration) (*ecosystems.SCAPlug
 		WithFailFast(config.GetBool(workflow.FlagFailFast)).
 		WithForceSingleGraph(config.GetBool(workflow.FlagForceSingleGraph)).
 		WithAssetsProjectName(config.GetBool(workflow.FlagNugetAssetsProjectName)).
+		WithIncludeComponentMetadata(config.GetBool(workflow.FlagIncludeComponentMetadata)).
 		WithCLIProjectIdentity(true)
 
 	if targetFile := config.GetString(workflow.FlagFile); targetFile != "" {
