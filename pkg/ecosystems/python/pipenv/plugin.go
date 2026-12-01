@@ -83,8 +83,8 @@ func (p Plugin) BuildDepGraphsFromDir(
 	}
 
 	// Probed where each pip run happens (see pip.PythonVersionsByWorkingDir).
-	pythonVersions, err := pip.PythonVersionsByWorkingDir(dir, files, options)
-	if err != nil {
+	pythonVersions := pip.PythonVersionsByWorkingDir(dir, files, options)
+	if err := pip.PluginProbeError(pythonVersions, options); err != nil {
 		return fmt.Errorf("failed to detect Python version: %w", err)
 	}
 
@@ -97,7 +97,13 @@ func (p Plugin) BuildDepGraphsFromDir(
 		g.Go(func() error {
 			projectName := pip.GetProjectName(file.RelPath, dir, options.Global.ProjectName)
 			workDir := pip.WorkingDir(dir, file, options)
-			result, err := p.buildDepGraphFromPipfile(ctx, log, file, workDir, pythonVersions[workDir], options, projectName)
+			var result ecosystems.SCAResult
+			var err error
+			if probe := pythonVersions[workDir]; probe.Err != nil {
+				err = fmt.Errorf("failed to detect Python version: %w", probe.Err)
+			} else {
+				result, err = p.buildDepGraphFromPipfile(ctx, log, file, workDir, probe.Version, options, projectName)
+			}
 			if err != nil {
 				attrs := []logger.Field{
 					logger.Attr(logFieldFile, file.RelPath),

@@ -83,8 +83,8 @@ func (p Plugin) BuildDepGraphsFromDir(
 		return nil
 	}
 
-	pythonVersions, err := PythonVersionsByWorkingDir(dir, files, options)
-	if err != nil {
+	pythonVersions := PythonVersionsByWorkingDir(dir, files, options)
+	if err := PluginProbeError(pythonVersions, options); err != nil {
 		return fmt.Errorf("failed to detect Python version: %w", err)
 	}
 
@@ -99,7 +99,13 @@ func (p Plugin) BuildDepGraphsFromDir(
 		g.Go(func() error {
 			projectName := GetProjectName(file.RelPath, dir, options.Global.ProjectName)
 			workDir := WorkingDir(dir, file, options)
-			result, err := p.buildDepGraphFromFile(ctx, log, file, workDir, pythonVersions[workDir], options, projectName)
+			var result ecosystems.SCAResult
+			var err error
+			if probe := pythonVersions[workDir]; probe.Err != nil {
+				err = fmt.Errorf("failed to detect Python version: %w", probe.Err)
+			} else {
+				result, err = p.buildDepGraphFromFile(ctx, log, file, workDir, probe.Version, options, projectName)
+			}
 			if err != nil {
 				attrs := []logger.Field{
 					logger.Attr(logFieldFile, file.RelPath),
@@ -282,26 +288,49 @@ func WorkingDir(root string, file discovery.FindResult, options *ecosystems.SCAP
 	return root
 }
 
+// PythonVersion is one working directory's probed Python version, or why the
+// probe failed.
+type PythonVersion struct {
+	Version string
+	Err     error
+}
+
 // PythonVersionsByWorkingDir probes the Python version once in each distinct
 // directory pip will run in (see WorkingDir), so a project's reported version
 // comes from the interpreter its pip run used: under pyenv shims a nested
 // project's .python-version can select a different one. Without component
 // metadata every file maps to the process's working directory, so this is the
-// single probe it always was. Any failed probe fails the plugin, as before.
-func PythonVersionsByWorkingDir(root string, files []discovery.FindResult, options *ecosystems.SCAPluginOptions) (map[string]string, error) {
-	versions := make(map[string]string, 1)
+// single probe it always was.
+//
+// A failed probe is recorded rather than returned, so the caller decides
+// whether it fails the plugin (without the flag, as on main) or only the
+// projects in that directory (with it).
+func PythonVersionsByWorkingDir(root string, files []discovery.FindResult, options *ecosystems.SCAPluginOptions) map[string]PythonVersion {
+	versions := make(map[string]PythonVersion, 1)
 	for _, file := range files {
 		workDir := WorkingDir(root, file, options)
 		if _, ok := versions[workDir]; ok {
 			continue
 		}
 		version, err := GetPythonVersionIn(workDir)
-		if err != nil {
-			return nil, err
-		}
-		versions[workDir] = version
+		versions[workDir] = PythonVersion{Version: version, Err: err}
 	}
-	return versions, nil
+	return versions
+}
+
+// PluginProbeError is the probe failure that fails the whole plugin: any, when
+// component metadata is off, as on main; none when it is on, since each
+// project then carries its own directory's failure.
+func PluginProbeError(versions map[string]PythonVersion, options *ecosystems.SCAPluginOptions) error {
+	if options.Global.IncludeComponentMetadata {
+		return nil
+	}
+	for _, v := range versions {
+		if v.Err != nil {
+			return v.Err
+		}
+	}
+	return nil
 }
 
 // GetPythonVersion detects the installed Python version.

@@ -39,7 +39,7 @@ func fakePython(t *testing.T, report string) (argsLog string) {
 	script := "#!/bin/sh\necho \"$PWD $@\" >> '" + argsLog + "'\n" +
 		// Like a pyenv shim, the version follows a .python-version in the
 		// working directory.
-		"if [ \"$1\" = --version ]; then v=3.12.1; [ -f .python-version ] && v=$(cat .python-version); echo \"Python $v\"; exit 0; fi\n" +
+		"if [ \"$1\" = --version ]; then v=3.12.1; [ -f .python-version ] && v=$(cat .python-version); [ \"$v\" = fail ] && exit 1; echo \"Python $v\"; exit 0; fi\n" +
 		pipStep + "\n"
 	for _, name := range []string{"python3", "pip"} {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(script), 0o600))
@@ -219,16 +219,46 @@ func TestPlugin_PythonVersionPerWorkingDirectory(t *testing.T) {
 	}
 }
 
-// As on main, a missing interpreter fails the plugin, with or without the flag.
-func TestPlugin_MissingInterpreterFailsThePlugin(t *testing.T) {
+// Without the flag a missing interpreter fails the plugin, as on main. With it,
+// each project whose probe failed gets that error on its own result, so its
+// siblings still resolve.
+func TestPlugin_MissingInterpreter(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "requirements.txt"), "alpha==1.0\n")
 	t.Setenv("PATH", t.TempDir())
-	for _, include := range []bool{false, true} {
-		_, err := scatest.Run(t.Context(), Plugin{}, logger.Nop(), dir,
-			ecosystems.NewPluginOptions().WithIncludeComponentMetadata(include))
-		require.ErrorContains(t, err, "failed to detect Python version")
+
+	_, err := scatest.Run(t.Context(), Plugin{}, logger.Nop(), dir, ecosystems.NewPluginOptions())
+	require.ErrorContains(t, err, "failed to detect Python version")
+
+	results, err := scatest.Run(t.Context(), Plugin{}, logger.Nop(), dir,
+		ecosystems.NewPluginOptions().WithIncludeComponentMetadata(true))
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	require.ErrorContains(t, results[0].Error, "failed to detect Python version")
+	assert.Equal(t, []string{"requirements.txt"}, results[0].ProcessedFiles)
+}
+
+// With the flag, a failed probe in one project's directory costs only that
+// project: its siblings are probed and resolved as usual.
+func TestPlugin_FailedProbeFailsOnlyItsProject(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "requirements.txt"), "alpha==1.0\n")
+	writeFile(t, filepath.Join(dir, "broken", "requirements.txt"), "alpha==1.0\n")
+	writeFile(t, filepath.Join(dir, "broken", ".python-version"), "fail\n")
+	fakePython(t, reportJSON(`{"url":"https://h/a.whl"}`))
+
+	results, err := scatest.Run(t.Context(), Plugin{}, logger.Nop(), dir,
+		ecosystems.NewPluginOptions().WithIncludeComponentMetadata(true).WithAllProjects(true))
+	require.NoError(t, err)
+	require.Len(t, results, 2)
+
+	byFile := map[string]ecosystems.SCAResult{}
+	for _, r := range results {
+		byFile[r.ProcessedFiles[0]] = r
 	}
+	assert.NoError(t, byFile["requirements.txt"].Error)
+	assert.NotNil(t, byFile["requirements.txt"].DepGraph)
+	assert.ErrorContains(t, byFile[filepath.Join("broken", "requirements.txt")].Error, "failed to detect Python version")
 }
 
 // Without the flag the plugin keeps main's discovery and project identity.
