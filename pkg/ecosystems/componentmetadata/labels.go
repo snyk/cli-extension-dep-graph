@@ -37,8 +37,7 @@ var hexLengths = map[string]int{
 var algSeparators = strings.NewReplacer("-", "", "_", "")
 
 // canonicalByCompact keys each supported algorithm by its name lowercased with
-// separators removed. A lookup table, not prefix parsing: "sha384" and
-// "sha3-84" would otherwise both compact to a "sha3" prefix.
+// separators removed.
 var canonicalByCompact = func() map[string]string {
 	m := make(map[string]string, len(hexLengths))
 	for canonical := range hexLengths {
@@ -85,8 +84,7 @@ func (l *Labels) AddHash(algorithm, hexDigest string) bool {
 }
 
 // AddBase64Hash adds a base64 digest, padded or not, such as NuGet's
-// .nupkg.sha512, after converting it to hex, since sbom-export drops non-hex
-// values.
+// .nupkg.sha512, converted to hex.
 func (l *Labels) AddBase64Hash(algorithm, b64Digest string) bool {
 	trimmed := strings.TrimSpace(b64Digest)
 	raw, err := base64.StdEncoding.DecodeString(trimmed)
@@ -113,9 +111,7 @@ func (l *Labels) AddDistributionURL(rawURL string) bool {
 // SanitizeURL strips credentials, query string and fragment from an absolute
 // http or https URL, trims it and lowercases the host. ok is false for any
 // other URL, and for a MyGet pre-authenticated feed URL (/F/<feed>/auth/<key>/).
-//
-// It does not find other tokens embedded in a path. Each resolver remains
-// responsible for its own registries' URL shapes.
+// It does not find other tokens embedded in a path.
 func SanitizeURL(rawURL string) (string, bool) {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
@@ -135,8 +131,6 @@ func SanitizeURL(rawURL string) (string, bool) {
 
 // hasAuthSegment reports MyGet's pre-authenticated feed shape,
 // /F/<feed>/auth/<key>/..., where the segment after "auth" is the API key.
-// It matches only that shape: a package, crate or feed can itself be called
-// "auth", and its URL must keep working.
 func hasAuthSegment(path string) bool {
 	segments := strings.Split(path, "/")
 	for i := 2; i+1 < len(segments); i++ {
@@ -148,10 +142,8 @@ func hasAuthSegment(path string) bool {
 }
 
 // ApplyTo merges the labels into a dep-graph node, keeping any label the node
-// already has. Hashes and the distribution URL are applied as one group: if
-// the node already has any of them, none are added, so a node never mixes
-// metadata from two artifacts. NodeInfo is created only when there is
-// something to add.
+// already has. If the node already has a hash or distribution URL, none are
+// added, so a node never mixes metadata from two artifacts.
 func (l Labels) ApplyTo(node *depgraph.Node) {
 	if len(l) == 0 {
 		return
