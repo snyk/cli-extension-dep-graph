@@ -1,9 +1,11 @@
 package workflow
 
+import "github.com/snyk/cli-extension-dep-graph/v2/pkg/configkeys"
+
 const (
-	FlagFailFast                      = "fail-fast"
+	FlagFailFast                      = configkeys.FailFast
 	FlagAllProjects                   = "all-projects"
-	FlagPrintOutputJsonlWithErrors    = "print-output-jsonl-with-errors"
+	FlagPrintOutputJsonlWithErrors    = configkeys.PrintOutputJSONLWithErrors
 	FlagDev                           = "dev"
 	FlagExclude                       = "exclude"
 	FlagExcludePaths                  = "exclude-paths"
@@ -31,20 +33,17 @@ const (
 	FlagNugetPkgsFolder               = "packages-folder"
 	FlagUnmanagedMaxDepth             = "max-depth"
 	FlagIncludeProvenance             = "include-provenance"
-	FlagIncludeComponentMetadata      = "include-component-metadata"
-	FlagUseSBOMResolution             = "use-sbom-resolution"
-	FlagPrintEffectiveGraph           = "effective-graph"
-	FlagPrintEffectiveGraphWithErrors = "effective-graph-with-errors"
-	FlagDotnetRuntimeResolution       = "dotnet-runtime-resolution"
+	FlagIncludeComponentMetadata      = configkeys.IncludeComponentMetadata
+	FlagUseSBOMResolution             = configkeys.UseSBOMResolution
+	FlagPrintEffectiveGraph           = configkeys.EffectiveGraph
+	FlagPrintEffectiveGraphWithErrors = configkeys.EffectiveGraphWithErrors
+	FlagDotnetRuntimeResolution       = configkeys.DotnetRuntimeResolution
 	FlagDotnetTargetFramework         = "dotnet-target-framework"
 	// TODO: rename this flag to remove the uv-specific reference.
 	FlagUvWorkspacePackages = "internal-uv-workspace-packages"
-	FlagForceSingleGraph    = "force-single-graph"
+	FlagForceSingleGraph    = configkeys.ForceSingleGraph
 )
 
-// ConfigKeyKeepCallerGraphMode is an internal configuration key, not a CLI flag.
-// A caller sets it to have SBOM resolution hand its graph flags to the legacy CLI
-// unchanged (legacy.GraphModeCaller) instead of forcing the effective graph with
-// errors. cli-extension-sbom sets it so `snyk sbom` gets the same legacy graphs as
-// the standard depgraph path; `snyk test` (cli-extension-os-flows) does not.
-const ConfigKeyKeepCallerGraphMode = "internal-keep-caller-graph-mode"
+// ConfigKeyKeepCallerGraphMode is an internal configuration key, not a CLI
+// flag. See configkeys.KeepCallerGraphMode.
+const ConfigKeyKeepCallerGraphMode = configkeys.KeepCallerGraphMode
