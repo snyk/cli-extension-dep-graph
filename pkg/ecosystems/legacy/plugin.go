@@ -23,20 +23,16 @@ import (
 const PluginName = "legacycli"
 
 // GraphMode selects which dep-graph output the plugin asks the legacy CLI for.
+// `snyk sbom` uses GraphModeCaller, as its output is the raw graph unless -p is set;
+// `snyk test` uses the default for the pruned graph plus per-project error lines.
 type GraphMode int
 
 const (
-	// GraphModeEffectiveWithErrors is the default. It overrides the caller's
-	// effective-graph flags and asks for --print-effective-graph-with-errors, or for
-	// --print-graph when the caller set print-output-jsonl-with-errors. `snyk test`
-	// relies on it for the pruned graph plus per-project error lines. It is
-	// transitional: once `snyk test` prunes centrally for every resolver (SCAS-1061),
-	// callers can pass their own graph mode.
+	// GraphModeEffectiveWithErrors (default) asks for --print-effective-graph-with-errors,
+	// or --print-graph when print-output-jsonl-with-errors is set. Transitional until
+	// `snyk test` prunes centrally for every resolver (SCAS-1061).
 	GraphModeEffectiveWithErrors GraphMode = iota
-	// GraphModeCaller leaves the caller's graph flags alone, so the legacy CLI receives
-	// the argument the standard depgraph path (legacycli.HandleLegacyResolution) would
-	// choose. `snyk sbom` needs it: it documents the raw graph and asks for the pruned
-	// one only with -p, so forcing the effective graph changes its output.
+	// GraphModeCaller passes the caller's graph flags through unchanged.
 	GraphModeCaller
 )
 

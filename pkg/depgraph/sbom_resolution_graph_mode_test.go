@@ -19,6 +19,7 @@ import (
 
 	"github.com/snyk/cli-extension-dep-graph/v2/internal/legacycli"
 	"github.com/snyk/cli-extension-dep-graph/v2/internal/workflow"
+	"github.com/snyk/cli-extension-dep-graph/v2/pkg/configkeys"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/legacy"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/orchestrator"
@@ -35,15 +36,11 @@ type graphModeCase struct {
 	flags map[string]any
 	// wantArg is the graph argument SBOM resolution must hand the legacy CLI.
 	wantArg string
-	// beforeArg is what SBOM resolution handed it before SCAS-1054, logged
-	// for the record.
-	beforeArg string
-	// scas1055 marks rows where, with a failing project, SBOM resolution
-	// already diverges from the standard path for reasons unrelated to the
-	// graph argument: it drops errored results (losing cli-extension-sbom's
-	// ScanErrors) and fails a single errored project that the standard path
-	// returns as data. Measured in SCAS-1055, not fixed here.
-	scas1055 bool
+	// knownErrorDivergence marks rows where, with a failing project, SBOM
+	// resolution differs from the standard path for reasons unrelated to the
+	// graph argument: it drops errored results and fails a single errored
+	// project that the standard path returns as data.
+	knownErrorDivergence bool
 }
 
 // sbomCases are every depgraph configuration cli-extension-sbom's
@@ -53,49 +50,48 @@ type graphModeCase struct {
 // the prune-effective-graph feature flag is on (with-errors under
 // --allow-incomplete-sbom). It also sets the keep-caller-graph-mode key.
 var sbomCases = []graphModeCase{
-	{name: "no -p", flags: map[string]any{}, wantArg: printGraph, beforeArg: printEffectiveGraphWithErrs},
+	{name: "no -p", flags: map[string]any{}, wantArg: printGraph},
 	{name: "-p, prune flag off", flags: map[string]any{
 		workflow.FlagPruneRepeatedSubdependencies: true,
-	}, wantArg: printGraph, beforeArg: printEffectiveGraphWithErrs},
+	}, wantArg: printGraph},
 	{name: "-p, prune flag on", flags: map[string]any{
 		workflow.FlagPruneRepeatedSubdependencies: true, workflow.FlagPrintEffectiveGraph: true,
-	}, wantArg: printEffectiveGraph, beforeArg: printEffectiveGraphWithErrs},
+	}, wantArg: printEffectiveGraph},
 	{name: "--all-projects", flags: map[string]any{
 		workflow.FlagAllProjects: true, workflow.FlagFailFast: true,
-	}, wantArg: printGraph, beforeArg: printEffectiveGraphWithErrs},
+	}, wantArg: printGraph},
 	{name: "--all-projects, -p, prune flag off", flags: map[string]any{
 		workflow.FlagAllProjects: true, workflow.FlagFailFast: true, workflow.FlagPruneRepeatedSubdependencies: true,
-	}, wantArg: printGraph, beforeArg: printEffectiveGraphWithErrs},
+	}, wantArg: printGraph},
 	{name: "--all-projects, -p, prune flag on", flags: map[string]any{
 		workflow.FlagAllProjects: true, workflow.FlagFailFast: true, workflow.FlagPruneRepeatedSubdependencies: true,
 		workflow.FlagPrintEffectiveGraph: true,
-	}, wantArg: printEffectiveGraph, beforeArg: printEffectiveGraphWithErrs},
+	}, wantArg: printEffectiveGraph},
 	// The --allow-incomplete-sbom rows match on arguments, but with a failing
 	// project SBOM resolution drops the errored result, so cli-extension-sbom
 	// loses its ScanErrors (and a single errored project fails the run).
-	// SCAS-1055 measured this; it is not fixed here.
 	{name: "--allow-incomplete-sbom", flags: map[string]any{
 		workflow.FlagFailFast: false, workflow.FlagPrintOutputJsonlWithErrors: true,
-	}, wantArg: printGraph, beforeArg: printGraph, scas1055: true},
+	}, wantArg: printGraph, knownErrorDivergence: true},
 	{name: "--allow-incomplete-sbom, -p, prune flag off", flags: map[string]any{
 		workflow.FlagFailFast: false, workflow.FlagPrintOutputJsonlWithErrors: true,
 		workflow.FlagPruneRepeatedSubdependencies: true,
-	}, wantArg: printGraph, beforeArg: printGraph, scas1055: true},
+	}, wantArg: printGraph, knownErrorDivergence: true},
 	{name: "--allow-incomplete-sbom, -p, prune flag on", flags: map[string]any{
 		workflow.FlagFailFast: false, workflow.FlagPrintOutputJsonlWithErrors: true,
 		workflow.FlagPruneRepeatedSubdependencies: true, workflow.FlagPrintEffectiveGraphWithErrors: true,
-	}, wantArg: printEffectiveGraphWithErrs, beforeArg: printGraph, scas1055: true},
+	}, wantArg: printEffectiveGraphWithErrs, knownErrorDivergence: true},
 	{name: "--all-projects --allow-incomplete-sbom", flags: map[string]any{
 		workflow.FlagAllProjects: true, workflow.FlagFailFast: false, workflow.FlagPrintOutputJsonlWithErrors: true,
-	}, wantArg: printGraph, beforeArg: printGraph, scas1055: true},
+	}, wantArg: printGraph, knownErrorDivergence: true},
 	{name: "--all-projects --allow-incomplete-sbom, -p, prune flag off", flags: map[string]any{
 		workflow.FlagAllProjects: true, workflow.FlagFailFast: false, workflow.FlagPrintOutputJsonlWithErrors: true,
 		workflow.FlagPruneRepeatedSubdependencies: true,
-	}, wantArg: printGraph, beforeArg: printGraph, scas1055: true},
+	}, wantArg: printGraph, knownErrorDivergence: true},
 	{name: "--all-projects --allow-incomplete-sbom, -p, prune flag on", flags: map[string]any{
 		workflow.FlagAllProjects: true, workflow.FlagFailFast: false, workflow.FlagPrintOutputJsonlWithErrors: true,
 		workflow.FlagPruneRepeatedSubdependencies: true, workflow.FlagPrintEffectiveGraphWithErrors: true,
-	}, wantArg: printEffectiveGraphWithErrs, beforeArg: printGraph, scas1055: true},
+	}, wantArg: printEffectiveGraphWithErrs, knownErrorDivergence: true},
 }
 
 // osFlowsCases are the configurations cli-extension-os-flows' `snyk test`
@@ -106,34 +102,33 @@ var sbomCases = []graphModeCase{
 var osFlowsCases = []graphModeCase{
 	{name: "snyk test", flags: map[string]any{
 		workflow.FlagPrintEffectiveGraph: true,
-	}, wantArg: printEffectiveGraphWithErrs, beforeArg: printEffectiveGraphWithErrs},
+	}, wantArg: printEffectiveGraphWithErrs},
 	{name: "snyk test -p", flags: map[string]any{
 		workflow.FlagPrintEffectiveGraph: true, workflow.FlagPruneRepeatedSubdependencies: true,
-	}, wantArg: printEffectiveGraphWithErrs, beforeArg: printEffectiveGraphWithErrs},
+	}, wantArg: printEffectiveGraphWithErrs},
 	{name: "snyk test --all-projects", flags: map[string]any{
 		workflow.FlagPrintEffectiveGraph: true, workflow.FlagAllProjects: true,
-	}, wantArg: printEffectiveGraphWithErrs, beforeArg: printEffectiveGraphWithErrs},
+	}, wantArg: printEffectiveGraphWithErrs},
 	{name: "snyk test --all-projects --fail-fast", flags: map[string]any{
 		workflow.FlagPrintEffectiveGraph: true, workflow.FlagAllProjects: true, workflow.FlagFailFast: true,
-	}, wantArg: printEffectiveGraphWithErrs, beforeArg: printEffectiveGraphWithErrs},
+	}, wantArg: printEffectiveGraphWithErrs},
 	{name: "snyk test --all-projects -p", flags: map[string]any{
 		workflow.FlagPrintEffectiveGraph: true, workflow.FlagAllProjects: true, workflow.FlagPruneRepeatedSubdependencies: true,
-	}, wantArg: printEffectiveGraphWithErrs, beforeArg: printEffectiveGraphWithErrs},
+	}, wantArg: printEffectiveGraphWithErrs},
 }
 
-// legacyCLIEmulator answers the legacy CLI workflow the way snyk/cli's
-// run-test.ts does for the arguments it was given (main 67aee31b):
+// legacyCLIEmulator answers the legacy CLI workflow the way snyk/cli does for
+// the arguments it was given:
 //
 //   - --all-projects finds package.json and sub/build.gradle; with failing,
 //     pom.xml fails instead of sub/build.gradle. One project otherwise.
 //   - Failed --all-projects projects are printed as JSONL error lines only
 //     under --print-effective-graph-with-errors or
-//     --print-output-jsonl-with-errors (run-test.ts:704-711); --fail-fast then
-//     throws FailedToRunTestError (run-test.ts:713-717).
+//     --print-output-jsonl-with-errors; --fail-fast then
+//     throws FailedToRunTestError.
 //   - A failing single project throws, unless --print-output-jsonl-with-errors
-//     turns it into an error line (get-deps-from-plugin.ts:161-176).
-//   - Graphs are plain text for a bare --print-graph, JSONL otherwise
-//     (run-test.ts:860-873, 918-929).
+//     turns it into an error line.
+//   - Graphs are plain text for a bare --print-graph, JSONL otherwise.
 type legacyCLIEmulator struct {
 	failing bool
 	args    [][]string
@@ -243,7 +238,7 @@ func observe(t *testing.T, cli *legacyCLIEmulator, data []gafworkflow.Data, err 
 	}
 	for _, d := range data {
 		// Error-only data is the standard path's way of reporting a failed
-		// project; SBOM resolution drops those (SCAS-1055).
+		// project; SBOM resolution drops those.
 		if len(d.GetErrorList()) > 0 {
 			continue
 		}
@@ -274,7 +269,7 @@ func applyFlags(cfg configuration.Configuration, flags map[string]any) {
 
 // runSBOMResolution runs SBOM resolution over just the legacy plugin.
 // production selects the plugin buildSCAPlugins builds; otherwise the
-// plugin is built the way it was before SCAS-1054 (always forcing).
+// plugin always forces the effective graph with errors.
 func runSBOMResolution(t *testing.T, flags map[string]any, failing, production bool) outcome {
 	t.Helper()
 	tc := setupTestContext(t, false)
@@ -317,14 +312,14 @@ func withInputDir(t *testing.T, flags map[string]any, extra ...map[string]any) m
 	return out
 }
 
-var keepCallerGraphMode = map[string]any{workflow.ConfigKeyKeepCallerGraphMode: true}
+var keepCallerGraphMode = map[string]any{configkeys.KeepCallerGraphMode: true}
 
 // dropDir removes the input directory, for readable logs.
 func dropDir(args []string) []string {
 	return slices.DeleteFunc(slices.Clone(args), func(a string) bool { return strings.HasPrefix(a, "/") })
 }
 
-// Test_legacyGraphMode_sbomMatchesStandardPath pins SCAS-1054: for a project
+// Test_legacyGraphMode_sbomMatchesStandardPath checks that, for a project
 // left to the legacy CLI, `snyk sbom` through SBOM resolution must invoke the
 // legacy CLI exactly as the standard depgraph path (HandleLegacyResolution,
 // what `snyk sbom` uses today) does, and so get the same graphs, error-catalog
@@ -338,12 +333,11 @@ func Test_legacyGraphMode_sbomMatchesStandardPath(t *testing.T) {
 				flags := withInputDir(t, tt.flags, keepCallerGraphMode)
 				standard := runStandardPath(t, flags, failing)
 				sbom := runSBOMResolution(t, flags, failing, true)
-				t.Logf("before: %s  standard: %v  sbom: %v", tt.beforeArg, dropDir(standard.args), dropDir(sbom.args))
 
 				assert.Equal(t, standard.args, sbom.args, "SBOM resolution must invoke the legacy CLI exactly as the standard path does")
 				assert.Equal(t, tt.wantArg, graphArg(t, sbom.args))
 
-				if failing && tt.scas1055 {
+				if failing && tt.knownErrorDivergence {
 					return
 				}
 				assert.Equal(t, standard.failed, sbom.failed, "same success or failure")
@@ -360,7 +354,7 @@ func Test_legacyGraphMode_sbomMatchesStandardPath(t *testing.T) {
 // Test_legacyGraphMode_osFlowsUnchanged pins that `snyk test` from
 // cli-extension-os-flows, which enters SBOM resolution for uv repos, still
 // gets the forced effective graph with errors: same arguments, errors,
-// warnings and graphs as before SCAS-1054.
+// warnings and graphs as the always-forcing plugin.
 func Test_legacyGraphMode_osFlowsUnchanged(t *testing.T) {
 	for _, tt := range osFlowsCases {
 		for _, failing := range []bool{false, true} {
@@ -388,7 +382,7 @@ func Test_legacyGraphMode_registryKeepsEffectiveGraphWithErrors(t *testing.T) {
 			workflow.FlagPrintOutputJsonlWithErrors: true,
 		}, wantArg: printGraph},
 		graphModeCase{name: "caller sets the keep-caller-graph-mode key", flags: map[string]any{
-			workflow.ConfigKeyKeepCallerGraphMode: true, workflow.FlagPrintEffectiveGraph: true,
+			configkeys.KeepCallerGraphMode: true, workflow.FlagPrintEffectiveGraph: true,
 		}, wantArg: printEffectiveGraphWithErrs},
 	)
 	for _, tt := range cases {
@@ -447,7 +441,7 @@ func Test_legacyHarness_callerMode_errorsAndWarnings(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, printGraph, graphArg(t, h.capturedCfg.GetStringSlice(configuration.RAW_CMD_ARGS)))
-		require.Len(t, data, 1, "only the valid project is returned; the errored one is dropped (SCAS-1055)")
+		require.Len(t, data, 1, "only the valid project is returned; the errored one is dropped")
 		assert.Equal(t, "legacy-project/valid.json", data[0].GetContentLocation())
 		assert.Contains(t, warning, "Detailed legacy error information")
 		assert.Contains(t, warning, "1/2 potential projects failed to get dependencies")

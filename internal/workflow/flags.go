@@ -43,7 +43,3 @@ const (
 	FlagUvWorkspacePackages = "internal-uv-workspace-packages"
 	FlagForceSingleGraph    = configkeys.ForceSingleGraph
 )
-
-// ConfigKeyKeepCallerGraphMode is an internal configuration key, not a CLI
-// flag. See configkeys.KeepCallerGraphMode.
-const ConfigKeyKeepCallerGraphMode = configkeys.KeepCallerGraphMode

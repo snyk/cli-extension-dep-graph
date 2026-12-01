@@ -277,7 +277,7 @@ func TestPlugin_DisablesEffectiveGraphWithErrorsWhenJSONLWithErrorsRequested(t *
 	assert.True(t, (*capturedConfig).GetBool(workflow.FlagPrintOutputJsonlWithErrors))
 }
 
-// TestPlugin_GraphModeCallerKeepsCallerGraphFlags pins SCAS-1054: in
+// TestPlugin_GraphModeCallerKeepsCallerGraphFlags checks that in
 // GraphModeCaller the plugin hands the legacy CLI the graph flags the caller set,
 // so SBOM resolution asks for the same graph as the standard depgraph path.
 func TestPlugin_GraphModeCallerKeepsCallerGraphFlags(t *testing.T) {
@@ -332,9 +332,8 @@ func TestPlugin_GraphModeDefaultForcesEffectiveGraphOverCallerFlags(t *testing.T
 // TestPlugin_PlainTextAndJSONLGiveTheSameResult pins that the plain-text parser
 // (bare --print-graph, which GraphModeCaller now uses) yields the same graph and
 // project as the JSONL parser for the same CLI output. Both fixtures are
-// hand-written, not captured: they follow the shapes snyk/cli prints in
-// printDepGraph and printDepGraphJsonl (src/lib/snyk-test/common.ts:142-193,
-// main 67aee31b).
+// hand-written, following the shapes snyk/cli's printDepGraph and
+// printDepGraphJsonl print.
 func TestPlugin_PlainTextAndJSONLGiveTheSameResult(t *testing.T) {
 	graph := `{"schemaVersion":"1.3.0","pkgManager":{"name":"npm"},"pkgs":[{"id":"app@1.0.0","info":{"name":"app","version":"1.0.0"}},{"id":"lodash@4.17.21","info":{"name":"lodash","version":"4.17.21"}}],"graph":{"rootNodeId":"root-node","nodes":[{"nodeId":"root-node","pkgId":"app@1.0.0","deps":[{"nodeId":"lodash@4.17.21"}]},{"nodeId":"lodash@4.17.21","pkgId":"lodash@4.17.21","deps":[]}]}}`
 	plainBody := "DepGraph data:\n" + graph + "\nDepGraph target:\nsub/package.json\nDepGraph end\n\n"
