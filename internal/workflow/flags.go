@@ -41,3 +41,7 @@ const (
 	FlagUvWorkspacePackages = "internal-uv-workspace-packages"
 	FlagForceSingleGraph    = "force-single-graph"
 )
+
+// ConfigKeyKeepCallerGraphMode is an internal configuration key, not a CLI flag.
+// When set, SBOM resolution runs the legacy CLI with legacy.GraphModeCaller.
+const ConfigKeyKeepCallerGraphMode = "internal-keep-caller-graph-mode"
