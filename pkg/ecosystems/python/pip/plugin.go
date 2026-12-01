@@ -63,6 +63,14 @@ func (p Plugin) BuildDepGraphsFromDir(
 		log = logger.Nop()
 	}
 
+	// With component metadata, --file claims only requirements.txt; the legacy
+	// plugin owns the rest. Without it, --file is used as given.
+	if tf := options.Global.TargetFile; tf != nil && options.Global.IncludeComponentMetadata &&
+		filepath.Base(*tf) != requirementsFile {
+		log.Info(ctx, "Skipping pip plugin", logger.Attr("targetFile", *tf), logger.Attr("reason", "not a 'requirements.txt' file"))
+		return nil
+	}
+
 	// Discover requirements.txt files
 	files, err := p.discoverRequirementsFiles(ctx, log, dir, options)
 	if err != nil {
@@ -74,9 +82,8 @@ func (p Plugin) BuildDepGraphsFromDir(
 		return nil
 	}
 
-	// Get Python runtime version
-	pythonVersion, err := GetPythonVersion()
-	if err != nil {
+	pythonVersions := PythonVersionsByWorkingDir(dir, files, options)
+	if err := PluginProbeError(pythonVersions, options); err != nil {
 		return fmt.Errorf("failed to detect Python version: %w", err)
 	}
 
@@ -90,7 +97,14 @@ func (p Plugin) BuildDepGraphsFromDir(
 	for _, file := range files {
 		g.Go(func() error {
 			projectName := GetProjectName(file.RelPath, dir, options.Global.ProjectName)
-			result, err := p.buildDepGraphFromFile(ctx, log, file, pythonVersion, options.Python.NoBuildIsolation, projectName)
+			workDir := WorkingDir(dir, file, options)
+			var result ecosystems.SCAResult
+			var err error
+			if probe := pythonVersions[workDir]; probe.Err != nil {
+				err = fmt.Errorf("failed to detect Python version: %w", probe.Err)
+			} else {
+				result, err = p.buildDepGraphFromFile(ctx, log, file, workDir, probe.Version, options, projectName)
+			}
 			if err != nil {
 				attrs := []logger.Field{
 					logger.Attr(logFieldFile, file.RelPath),
@@ -193,8 +207,8 @@ func (p Plugin) buildDepGraphFromFile(
 	ctx context.Context,
 	log logger.Logger,
 	file discovery.FindResult,
-	pythonVersion string,
-	noBuildIsolation bool,
+	workDir, pythonVersion string,
+	options *ecosystems.SCAPluginOptions,
 	projectName string,
 ) (ecosystems.SCAResult, error) {
 	log.Debug(ctx, "Building dependency graph",
@@ -203,13 +217,14 @@ func (p Plugin) buildDepGraphFromFile(
 		logger.Attr("project_name", projectName))
 
 	// Get pip install report (dry-run, no actual installation)
-	report, err := GetInstallReport(ctx, log, file.Path, noBuildIsolation)
+	report, err := GetInstallReportWithExecutor(ctx, log, file.Path, options.Python.NoBuildIsolation,
+		&DefaultExecutor{Dir: workDir})
 	if err != nil {
 		return ecosystems.SCAResult{}, fmt.Errorf("failed to get pip install report for %s: %w", file.RelPath, err)
 	}
 
 	// Convert report to dependency graph
-	depGraph, err := report.ToDependencyGraph(ctx, log, projectName)
+	depGraph, err := report.ToDependencyGraph(ctx, log, projectName, GraphOptions(options)...)
 	if err != nil {
 		return ecosystems.SCAResult{}, fmt.Errorf("failed to convert pip report to dependency graph for %s: %w", file.RelPath, err)
 	}
@@ -240,15 +255,85 @@ func (p Plugin) buildDepGraphFromFile(
 	}, nil
 }
 
+// GraphOptions maps plugin options onto ToDependencyGraph options, so the
+// pip and pipenv plugins label graphs the same way.
+func GraphOptions(options *ecosystems.SCAPluginOptions) []GraphOption {
+	if options.Global.IncludeComponentMetadata {
+		return []GraphOption{WithComponentMetadata()}
+	}
+	return nil
+}
+
+// WorkingDir is where pip runs for a manifest, since pip resolves `-e .` and
+// bare paths against it. Without component metadata it is empty (the
+// process's working directory); with it, the scan root, or the manifest's own
+// directory for a sub-manifest found by --all-projects.
+func WorkingDir(root string, file discovery.FindResult, options *ecosystems.SCAPluginOptions) string {
+	if !options.Global.IncludeComponentMetadata {
+		return ""
+	}
+	if options.Global.TargetFile == nil && filepath.Dir(file.RelPath) != "." {
+		return filepath.Dir(file.Path)
+	}
+	if abs, err := filepath.Abs(root); err == nil {
+		return abs
+	}
+	return root
+}
+
+// PythonVersion is one working directory's probed Python version, or why the
+// probe failed.
+type PythonVersion struct {
+	Version string
+	Err     error
+}
+
+// PythonVersionsByWorkingDir probes the Python version once per directory pip
+// will run in (see WorkingDir). A failed probe is recorded, not returned, so
+// the caller decides what it fails.
+func PythonVersionsByWorkingDir(root string, files []discovery.FindResult, options *ecosystems.SCAPluginOptions) map[string]PythonVersion {
+	versions := make(map[string]PythonVersion, 1)
+	for _, file := range files {
+		workDir := WorkingDir(root, file, options)
+		if _, ok := versions[workDir]; ok {
+			continue
+		}
+		version, err := GetPythonVersionIn(workDir)
+		versions[workDir] = PythonVersion{Version: version, Err: err}
+	}
+	return versions
+}
+
+// PluginProbeError returns the probe failure that fails the whole plugin: any
+// failure without component metadata, none with it (each project then carries
+// its own directory's failure).
+func PluginProbeError(versions map[string]PythonVersion, options *ecosystems.SCAPluginOptions) error {
+	if options.Global.IncludeComponentMetadata {
+		return nil
+	}
+	for _, v := range versions {
+		if v.Err != nil {
+			return v.Err
+		}
+	}
+	return nil
+}
+
 // GetPythonVersion detects the installed Python version.
 func GetPythonVersion() (string, error) {
+	return GetPythonVersionIn("")
+}
+
+// GetPythonVersionIn is GetPythonVersion run in dir; empty means the
+// process's working directory.
+func GetPythonVersionIn(dir string) (string, error) {
 	// Try python3 first (more common on Unix systems)
-	if version, err := execPythonVersion("python3"); err == nil {
+	if version, err := execPythonVersion("python3", dir); err == nil {
 		return version, nil
 	}
 
 	// Fall back to python (Windows or systems with python pointing to Python 3)
-	if version, err := execPythonVersion("python"); err == nil {
+	if version, err := execPythonVersion("python", dir); err == nil {
 		return version, nil
 	}
 
@@ -259,8 +344,10 @@ func GetPythonVersion() (string, error) {
 }
 
 // execPythonVersion executes python --version and parses the output.
-func execPythonVersion(pythonCmd string) (string, error) {
+// An empty dir runs it in the process's working directory.
+func execPythonVersion(pythonCmd, dir string) (string, error) {
 	cmd := exec.Command(pythonCmd, "--version") //nolint:noctx // No context available in this function
+	cmd.Dir = dir
 	env, err := childenv.Environ(cmd.Dir)
 	if err != nil {
 		return "", fmt.Errorf("prepare %s --version: %w", pythonCmd, err)
