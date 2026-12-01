@@ -83,10 +83,7 @@ func (p Plugin) BuildDepGraphsFromDir(
 		return nil
 	}
 
-	// Get Python runtime version. With component metadata requested it is
-	// probed in the scan root, where pip runs; otherwise in the process's
-	// working directory, as before.
-	pythonVersion, err := GetPythonVersionIn(WorkingDir(dir, discovery.FindResult{RelPath: requirementsFile}, options))
+	pythonVersions, err := PythonVersionsByWorkingDir(dir, files, options)
 	if err != nil {
 		return fmt.Errorf("failed to detect Python version: %w", err)
 	}
@@ -101,7 +98,8 @@ func (p Plugin) BuildDepGraphsFromDir(
 	for _, file := range files {
 		g.Go(func() error {
 			projectName := GetProjectName(file.RelPath, dir, options.Global.ProjectName)
-			result, err := p.buildDepGraphFromFile(ctx, log, file, WorkingDir(dir, file, options), pythonVersion, options, projectName)
+			workDir := WorkingDir(dir, file, options)
+			result, err := p.buildDepGraphFromFile(ctx, log, file, workDir, pythonVersions[workDir], options, projectName)
 			if err != nil {
 				attrs := []logger.Field{
 					logger.Attr(logFieldFile, file.RelPath),
@@ -282,6 +280,28 @@ func WorkingDir(root string, file discovery.FindResult, options *ecosystems.SCAP
 		return abs
 	}
 	return root
+}
+
+// PythonVersionsByWorkingDir probes the Python version once in each distinct
+// directory pip will run in (see WorkingDir), so a project's reported version
+// comes from the interpreter its pip run used: under pyenv shims a nested
+// project's .python-version can select a different one. Without component
+// metadata every file maps to the process's working directory, so this is the
+// single probe it always was. Any failed probe fails the plugin, as before.
+func PythonVersionsByWorkingDir(root string, files []discovery.FindResult, options *ecosystems.SCAPluginOptions) (map[string]string, error) {
+	versions := make(map[string]string, 1)
+	for _, file := range files {
+		workDir := WorkingDir(root, file, options)
+		if _, ok := versions[workDir]; ok {
+			continue
+		}
+		version, err := GetPythonVersionIn(workDir)
+		if err != nil {
+			return nil, err
+		}
+		versions[workDir] = version
+	}
+	return versions, nil
 }
 
 // GetPythonVersion detects the installed Python version.

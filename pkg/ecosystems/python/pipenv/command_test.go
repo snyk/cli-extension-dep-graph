@@ -134,7 +134,7 @@ func TestPlugin_TargetFileScoping(t *testing.T) {
 
 // The same working-directory rule as the pip plugin. With the flag: pip runs
 // in the scan root under --file and in the Pipfile's directory for an
-// --all-projects sub-manifest, and the version probe runs in the scan root.
+// --all-projects sub-manifest, and the version probe runs where pip does.
 // Without it both run in the process's working directory, as before.
 func TestPlugin_WorkingDirectory(t *testing.T) {
 	for _, tt := range []struct {
@@ -172,7 +172,8 @@ func TestPlugin_WorkingDirectory(t *testing.T) {
 			require.NoError(t, err)
 			wantPip, wantProbe := cwd, cwd
 			if tt.wantRel != "" {
-				wantPip, wantProbe = filepath.Join(root, tt.wantRel), root
+				wantPip = filepath.Join(root, tt.wantRel)
+				wantProbe = wantPip
 			}
 			assert.Equal(t, wantProbe, strings.SplitN(calls[0], " ", 2)[0], calls[0])
 			assert.Equal(t, wantPip, strings.SplitN(calls[1], " ", 2)[0], calls[1])

@@ -37,7 +37,10 @@ func fakePython(t *testing.T, report string) (argsLog string) {
 		pipStep = "echo 'ERROR: Could not find a version that satisfies the requirement' >&2; exit 1"
 	}
 	script := "#!/bin/sh\necho \"$PWD $@\" >> '" + argsLog + "'\n" +
-		"if [ \"$1\" = --version ]; then echo 'Python 3.12.1'; exit 0; fi\n" + pipStep + "\n"
+		// Like a pyenv shim, the version follows a .python-version in the
+		// working directory.
+		"if [ \"$1\" = --version ]; then v=3.12.1; [ -f .python-version ] && v=$(cat .python-version); echo \"Python $v\"; exit 0; fi\n" +
+		pipStep + "\n"
 	for _, name := range []string{"python3", "pip"} {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(script), 0o600))
 		require.NoError(t, os.Chmod(filepath.Join(dir, name), 0o700))
@@ -121,30 +124,30 @@ func TestPlugin_TargetFileScoping(t *testing.T) {
 // requested, under --file or for a manifest at the root, that directory is
 // the scan root, as when the CLI runs from it (`--file=deploy/requirements.txt`
 // with `-e .` names the root project), and a sub-manifest found by
-// --all-projects resolves from its own directory. Without the flag pip runs
-// in the process's working directory, as before.
+// --all-projects resolves from its own directory. The version probe runs
+// where pip does. Without the flag both run in the process's working
+// directory, as before.
 func TestPlugin_WorkingDirectory(t *testing.T) {
 	cwd, err := os.Getwd()
 	require.NoError(t, err)
 	for _, tt := range []struct {
-		name               string
-		flag               bool
-		opts               func(*ecosystems.SCAPluginOptions) *ecosystems.SCAPluginOptions
-		wantRel            string // relative to the scan root; "" means the process cwd
-		wantProbeInRootDir bool
+		name    string
+		flag    bool
+		opts    func(*ecosystems.SCAPluginOptions) *ecosystems.SCAPluginOptions
+		wantRel string // relative to the scan root; "" means the process cwd
 	}{
 		{"flag on, --file uses the scan root", true, func(o *ecosystems.SCAPluginOptions) *ecosystems.SCAPluginOptions {
 			return o.WithTargetFile("svc/requirements.txt")
-		}, ".", true},
+		}, "."},
 		{"flag on, --all-projects sub-manifest uses its directory", true, func(o *ecosystems.SCAPluginOptions) *ecosystems.SCAPluginOptions {
 			return o.WithAllProjects(true)
-		}, "svc", true},
+		}, "svc"},
 		{"flag off, --file uses the process cwd", false, func(o *ecosystems.SCAPluginOptions) *ecosystems.SCAPluginOptions {
 			return o.WithTargetFile("svc/requirements.txt")
-		}, "", false},
+		}, ""},
 		{"flag off, --all-projects uses the process cwd", false, func(o *ecosystems.SCAPluginOptions) *ecosystems.SCAPluginOptions {
 			return o.WithAllProjects(true)
-		}, "", false},
+		}, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -155,20 +158,64 @@ func TestPlugin_WorkingDirectory(t *testing.T) {
 				tt.opts(ecosystems.NewPluginOptions().WithIncludeComponentMetadata(tt.flag)))
 			require.NoError(t, err)
 
-			wantPip, wantProbe := cwd, cwd
+			want := cwd
 			if tt.wantRel != "" {
-				wantPip = filepath.Join(dir, tt.wantRel)
-			}
-			if tt.wantProbeInRootDir {
-				wantProbe = dir
+				want = filepath.Join(dir, tt.wantRel)
 			}
 			calls := loggedCalls(t, argsLog)
 			require.Len(t, calls, 2)
-			assert.Equal(t, wantProbe, strings.SplitN(calls[0], " ", 2)[0], calls[0])
+			assert.Equal(t, want, strings.SplitN(calls[0], " ", 2)[0], calls[0])
 			assert.Contains(t, calls[0], " --version")
-			assert.Equal(t, wantPip, strings.SplitN(calls[1], " ", 2)[0], calls[1])
+			assert.Equal(t, want, strings.SplitN(calls[1], " ", 2)[0], calls[1])
 			assert.Contains(t, calls[1], " install --dry-run")
 		})
+	}
+}
+
+// With the flag and --all-projects, each project reports the Python version
+// of the interpreter its own pip run used, probed once per directory: a
+// nested project's .python-version (pyenv) selects a different one. Without
+// the flag there is one probe in the process's working directory, as before.
+func TestPlugin_PythonVersionPerWorkingDirectory(t *testing.T) {
+	for _, include := range []bool{true, false} {
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, "requirements.txt"), "alpha==1.0\n")
+		writeFile(t, filepath.Join(dir, "svc", "requirements.txt"), "alpha==1.0\n")
+		writeFile(t, filepath.Join(dir, "svc", ".python-version"), "3.11.9\n")
+		writeFile(t, filepath.Join(dir, "svc", "worker", "requirements.txt"), "alpha==1.0\n")
+		writeFile(t, filepath.Join(dir, "svc", "worker", ".python-version"), "3.11.9\n")
+		argsLog := fakePython(t, reportJSON(`{"url":"https://h/a.whl"}`))
+
+		results, err := scatest.Run(t.Context(), Plugin{}, logger.Nop(), dir,
+			ecosystems.NewPluginOptions().WithIncludeComponentMetadata(include).WithAllProjects(true))
+		require.NoError(t, err)
+		require.Len(t, results, 3)
+
+		got := map[string]string{}
+		for _, r := range results {
+			require.NoError(t, r.Error)
+			got[r.ProcessedFiles[0]] = r.ResolverMetadata.VersionBuildInfo[metadata.PythonVersion]
+		}
+		probes := 0
+		for _, call := range loggedCalls(t, argsLog) {
+			if strings.HasSuffix(call, " --version") {
+				probes++
+			}
+		}
+
+		if include {
+			assert.Equal(t, map[string]string{
+				"requirements.txt":                                 "3.12.1",
+				filepath.Join("svc", "requirements.txt"):           "3.11.9",
+				filepath.Join("svc", "worker", "requirements.txt"): "3.11.9",
+			}, got)
+			assert.Equal(t, 3, probes, "one probe per distinct working directory")
+		} else {
+			for file, version := range got {
+				assert.Equal(t, "3.12.1", version, file)
+			}
+			assert.Equal(t, 1, probes, "flag off: a single probe, as before")
+		}
 	}
 }
 
