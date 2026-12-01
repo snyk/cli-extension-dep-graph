@@ -33,9 +33,7 @@ type Plugin struct {
 // Option configures optional Plugin settings.
 type Option func(*Plugin)
 
-// WithVersionObserver passes the uv version to observe once per scan in which
-// it could be read, for example to report it to CLI analytics. The plugin has
-// no analytics sink of its own, so the caller that has one supplies it.
+// WithVersionObserver is called once per scan with the uv version, when known.
 func WithVersionObserver(observe func(version string)) Option {
 	return func(p *Plugin) {
 		p.versionObserver = observe

@@ -72,18 +72,15 @@ func buildSCAPlugins(
 	}, nil
 }
 
-// uvVersionAnalyticsKey names the CLI analytics extension carrying the uv
-// version, the evidence for when support for old uv versions can go.
-const uvVersionAnalyticsKey = "uvVersion"
+// analyticsExtensionUvVersion is a CLI analytics field, kept apart from the
+// resolver metadata key so changing one doesn't change the other.
+const analyticsExtensionUvVersion = "uvVersion"
 
-// reportUvVersion adds the uv version to the invocation's CLI analytics. The
-// plugin calls it once per scan, and only with a known version. It fetches the
-// analytics sink only then, so building the plugins touches no analytics, and
-// a missing sink is skipped rather than failing the scan.
+// reportUvVersion adds the uv version to CLI analytics, skipping a missing sink.
 func reportUvVersion(ctx gafworkflow.InvocationContext) func(string) {
 	return func(version string) {
 		if a := ctx.GetAnalytics(); a != nil {
-			a.AddExtensionStringValue(uvVersionAnalyticsKey, version)
+			a.AddExtensionStringValue(analyticsExtensionUvVersion, version)
 		}
 	}
 }
