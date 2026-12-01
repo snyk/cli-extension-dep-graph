@@ -293,13 +293,13 @@ func (p Plugin) newScan(ctx context.Context, log logger.Logger, options *scaecos
 
 	if options.Global.IncludeComponentMetadata {
 		scan.componentMetadata = supportsComponentMetadata(version)
-		switch {
-		case scan.componentMetadata:
-		case version == "":
-			log.Info(ctx, "Could not read the uv version; no component hashes emitted")
-		default:
-			log.Info(ctx, "Leaving uv packages without component metadata: uv exports artifact hashes from "+
-				formatVersion(minComponentMetadataVersion), logger.Attr("uvVersion", version))
+		if !scan.componentMetadata {
+			if version == "" {
+				log.Info(ctx, "Could not read the uv version; no component hashes emitted")
+			} else {
+				log.Info(ctx, "Leaving uv packages without component metadata: uv exports artifact hashes from "+
+					formatVersion(minComponentMetadataVersion), logger.Attr("uvVersion", version))
+			}
 		}
 	}
 	return scan

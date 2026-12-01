@@ -145,10 +145,6 @@ func TestComponentMetadata_LabelsFromRecordedExport(t *testing.T) {
 	assert.NotContains(t, got, "extras-probe@0.1.0", "the project itself lists no distribution")
 }
 
-// TestComponentMetadata_JoinsOnRecordedConverterOutput runs the join against
-// the remote converter's real response for extras-0.12.22.json rather than a
-// hand-built graph, so a change in how the converter names packages breaks
-// this test instead of silently dropping labels.
 func TestComponentMetadata_JoinsOnRecordedConverterOutput(t *testing.T) {
 	var graphs []*depgraph.DepGraph
 	require.NoError(t, json.Unmarshal(recordedExport(t, "extras-0.12.22.converted.json"), &graphs))
@@ -214,6 +210,41 @@ func TestComponentMetadata_UvBefore0125GetsNoLabels(t *testing.T) {
 			assert.Equal(t, want, marshalGraphs(t, []*depgraph.DepGraph{results[0].DepGraph}))
 		})
 	}
+}
+
+type recordingLogger struct {
+	messages []string
+}
+
+func (r *recordingLogger) record(msg string, fields []logger.Field) {
+	parts := []string{msg}
+	for _, f := range fields {
+		if s, ok := f.Value.(string); ok {
+			parts = append(parts, f.Key+"="+s)
+		}
+	}
+	r.messages = append(r.messages, strings.Join(parts, " "))
+}
+
+func (r *recordingLogger) Info(_ context.Context, msg string, fields ...logger.Field) {
+	r.record(msg, fields)
+}
+
+func (r *recordingLogger) Debug(_ context.Context, msg string, fields ...logger.Field) {
+	r.record(msg, fields)
+}
+
+func (r *recordingLogger) Error(_ context.Context, msg string, fields ...logger.Field) {
+	r.record(msg, fields)
+}
+
+func (r *recordingLogger) contains(s string) bool {
+	for _, m := range r.messages {
+		if strings.Contains(m, s) {
+			return true
+		}
+	}
+	return false
 }
 
 func TestComponentMetadata_LogsWhyUvIsTooOld(t *testing.T) {
@@ -399,41 +430,6 @@ func TestSupportsComponentMetadata(t *testing.T) {
 	}
 }
 
-type recordingLogger struct {
-	messages []string
-}
-
-func (r *recordingLogger) record(msg string, fields []logger.Field) {
-	parts := []string{msg}
-	for _, f := range fields {
-		if s, ok := f.Value.(string); ok {
-			parts = append(parts, f.Key+"="+s)
-		}
-	}
-	r.messages = append(r.messages, strings.Join(parts, " "))
-}
-
-func (r *recordingLogger) Info(_ context.Context, msg string, fields ...logger.Field) {
-	r.record(msg, fields)
-}
-
-func (r *recordingLogger) Debug(_ context.Context, msg string, fields ...logger.Field) {
-	r.record(msg, fields)
-}
-
-func (r *recordingLogger) Error(_ context.Context, msg string, fields ...logger.Field) {
-	r.record(msg, fields)
-}
-
-func (r *recordingLogger) contains(s string) bool {
-	for _, m := range r.messages {
-		if strings.Contains(m, s) {
-			return true
-		}
-	}
-	return false
-}
-
 func TestArtifactFilename(t *testing.T) {
 	for rawURL, want := range map[string]string{
 		"https://feed.example/f/foo-1.0.tar.gz":          "foo-1.0.tar.gz",
@@ -520,9 +516,6 @@ func TestLabelComponents_UnreadableExportLeavesGraphsAlone(t *testing.T) {
 	}
 }
 
-// A component with no readable name or version names no node; the rest are
-// labeled. The plugin rejects such an export before labeling, so the index is
-// checked directly.
 func TestComponentLabelIndex_ComponentWithoutIdentityIsSkipped(t *testing.T) {
 	sbom := syntheticExport(
 		`{"name":7,"version":"1.0"}`,
