@@ -115,7 +115,7 @@ type LegacyHarness struct {
 // Return* fields at invocation time and returns a harness wrapping a real legacy plugin.
 // Pass `harness.Plugin` into the scaPlugins list under test. The plugin is built as
 // production builds it (newLegacyPlugin), so its graph mode follows
-// ConfigKeyKeepCallerGraphMode on ctx.config at construction time.
+// configkeys.KeepCallerGraphMode on ctx.config at construction time.
 func NewLegacyHarness(ctx *testContext) *LegacyHarness {
 	h := &LegacyHarness{
 		Plugin: newLegacyPlugin(ctx.invocationContext),

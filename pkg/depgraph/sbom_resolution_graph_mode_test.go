@@ -19,6 +19,7 @@ import (
 
 	"github.com/snyk/cli-extension-dep-graph/v2/internal/legacycli"
 	"github.com/snyk/cli-extension-dep-graph/v2/internal/workflow"
+	"github.com/snyk/cli-extension-dep-graph/v2/pkg/configkeys"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/legacy"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/orchestrator"
@@ -311,7 +312,7 @@ func withInputDir(t *testing.T, flags map[string]any, extra ...map[string]any) m
 	return out
 }
 
-var keepCallerGraphMode = map[string]any{workflow.ConfigKeyKeepCallerGraphMode: true}
+var keepCallerGraphMode = map[string]any{configkeys.KeepCallerGraphMode: true}
 
 // dropDir removes the input directory, for readable logs.
 func dropDir(args []string) []string {
@@ -381,7 +382,7 @@ func Test_legacyGraphMode_registryKeepsEffectiveGraphWithErrors(t *testing.T) {
 			workflow.FlagPrintOutputJsonlWithErrors: true,
 		}, wantArg: printGraph},
 		graphModeCase{name: "caller sets the keep-caller-graph-mode key", flags: map[string]any{
-			workflow.ConfigKeyKeepCallerGraphMode: true, workflow.FlagPrintEffectiveGraph: true,
+			configkeys.KeepCallerGraphMode: true, workflow.FlagPrintEffectiveGraph: true,
 		}, wantArg: printEffectiveGraphWithErrs},
 	)
 	for _, tt := range cases {

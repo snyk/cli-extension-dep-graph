@@ -20,6 +20,7 @@ import (
 	"github.com/snyk/cli-extension-dep-graph/v2/internal/remoteconv"
 	"github.com/snyk/cli-extension-dep-graph/v2/internal/snykclient"
 	"github.com/snyk/cli-extension-dep-graph/v2/internal/workflow"
+	"github.com/snyk/cli-extension-dep-graph/v2/pkg/configkeys"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/argparser"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/legacy"
@@ -88,7 +89,7 @@ func reportUvVersion(ctx gafworkflow.InvocationContext) func(string) {
 // newLegacyPlugin builds the legacy fallback in the graph mode the caller asked for.
 func newLegacyPlugin(ctx gafworkflow.InvocationContext) *legacy.Resolver {
 	mode := legacy.GraphModeEffectiveWithErrors
-	if ctx.GetConfiguration().GetBool(workflow.ConfigKeyKeepCallerGraphMode) {
+	if ctx.GetConfiguration().GetBool(configkeys.KeepCallerGraphMode) {
 		mode = legacy.GraphModeCaller
 	}
 	return legacy.NewPlugin(ctx, legacy.WithGraphMode(mode))
