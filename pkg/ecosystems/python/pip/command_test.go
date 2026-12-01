@@ -19,9 +19,10 @@ import (
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/scatest"
 )
 
-// fakePython puts python3 and pip stand-ins first on PATH. Each reports a
-// version for --version and, for `install`, prints report (or fails when
-// report is empty). They record their working directory and arguments, one
+// fakePython puts python3, python and pip stand-ins first on PATH (python
+// too, so the plugin's fallback never reaches a real one in /usr/bin). Each
+// reports a version for --version and, for `install`, prints report (or fails
+// when report is empty). They record their working directory and arguments, one
 // call per line, so tests can see how and where the plugin invoked them.
 func fakePython(t *testing.T, report string) (argsLog string) {
 	t.Helper()
@@ -41,7 +42,7 @@ func fakePython(t *testing.T, report string) (argsLog string) {
 		// working directory.
 		"if [ \"$1\" = --version ]; then v=3.12.1; [ -f .python-version ] && v=$(cat .python-version); [ \"$v\" = fail ] && exit 1; echo \"Python $v\"; exit 0; fi\n" +
 		pipStep + "\n"
-	for _, name := range []string{"python3", "pip"} {
+	for _, name := range []string{"python3", "python", "pip"} {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(script), 0o600))
 		require.NoError(t, os.Chmod(filepath.Join(dir, name), 0o700))
 	}
