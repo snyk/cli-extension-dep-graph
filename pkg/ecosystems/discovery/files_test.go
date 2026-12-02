@@ -5,12 +5,19 @@ package discovery
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
+	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/logger"
+
+	snykecosystems "github.com/snyk/error-catalog-golang-public/opensource/ecosystems"
+	"github.com/snyk/error-catalog-golang-public/snyk_errors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -431,5 +438,106 @@ func TestFindFiles_MaxDepthWithExcludes(t *testing.T) {
 			WithMaxDepth(3))
 		require.NoError(t, err)
 		assert.Equal(t, []string{"a/b/manifest.txt", "a/manifest.txt", "manifest.txt"}, relPaths(t, results))
+	})
+}
+
+func symlinkOrSkip(t *testing.T, oldname, newname string) {
+	t.Helper()
+	if err := os.Symlink(oldname, newname); err != nil {
+		t.Skipf("symlinks not supported on this platform: %v", err)
+	}
+}
+
+func TestFindFiles_IncludeGlobSkipsSymlinkedFiles(t *testing.T) {
+	tmpDir := t.TempDir()
+	setupFiles(t, tmpDir, map[string]string{
+		"requirements.txt":      "test",
+		"real-requirements.txt": "test",
+	})
+	outsideFile := filepath.Join(t.TempDir(), "outside.txt")
+	require.NoError(t, os.WriteFile(outsideFile, []byte("test"), 0644))
+
+	symlinkOrSkip(t, filepath.Join(tmpDir, "real-requirements.txt"), filepath.Join(tmpDir, "requirements-link.txt"))
+	symlinkOrSkip(t, outsideFile, filepath.Join(tmpDir, "requirements-outside.txt"))
+
+	results, err := FindFiles(context.Background(), logger.Nop(), tmpDir, WithInclude("requirements*.txt"))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"requirements.txt"}, relPaths(t, results))
+}
+
+func TestFindFiles_IncludeGlobDoesNotReportSymlinkedDirs(t *testing.T) {
+	tmpDir := t.TempDir()
+	setupFiles(t, tmpDir, map[string]string{
+		"requirements.txt":         "test",
+		"realdir/requirements.txt": "test",
+	})
+	// A directory symlink whose own name matches the glob must not be reported as a file.
+	symlinkOrSkip(t, filepath.Join(tmpDir, "realdir"), filepath.Join(tmpDir, "requirements-dir.txt"))
+
+	results, err := FindFiles(context.Background(), logger.Nop(), tmpDir, WithInclude("requirements*.txt"))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"realdir/requirements.txt", "requirements.txt"}, relPaths(t, results))
+}
+
+func TestFindFiles_TargetFileSymlink(t *testing.T) {
+	tmpDir := t.TempDir()
+	setupFiles(t, tmpDir, map[string]string{"real/requirements.txt": "test"})
+	realPath, err := filepath.EvalSymlinks(filepath.Join(tmpDir, "real", "requirements.txt"))
+	require.NoError(t, err)
+	realDir, err := filepath.EvalSymlinks(filepath.Join(tmpDir, "real"))
+	require.NoError(t, err)
+
+	symlinkOrSkip(t, filepath.Join("real", "requirements.txt"), filepath.Join(tmpDir, "link.txt"))
+	symlinkOrSkip(t, realDir, filepath.Join(tmpDir, "dirlink"))
+	symlinkOrSkip(t, filepath.Join(tmpDir, "missing.txt"), filepath.Join(tmpDir, "dangling.txt"))
+
+	symlinkDetail := func(t *testing.T, target string) string {
+		t.Helper()
+		_, err := FindFiles(context.Background(), logger.Nop(), tmpDir, WithTargetFile(target))
+		require.Error(t, err)
+		var snykErr snyk_errors.Error
+		require.True(t, errors.As(err, &snykErr), "error should be a catalog error")
+		assert.Equal(t, snykecosystems.NewUnprocessableFileError("").ErrorCode, snykErr.ErrorCode)
+		return snykErr.Detail
+	}
+
+	t.Run("rejects symlinked target and names the real path", func(t *testing.T) {
+		detail := symlinkDetail(t, "link.txt")
+		assert.Contains(t, detail, "symbolic link")
+		assert.Contains(t, detail, strconv.Quote(realPath))
+	})
+
+	t.Run("rejects absolute symlinked target and names the real path", func(t *testing.T) {
+		detail := symlinkDetail(t, filepath.Join(tmpDir, "link.txt"))
+		assert.Contains(t, detail, "symbolic link")
+		assert.Contains(t, detail, strconv.Quote(realPath))
+	})
+
+	t.Run("rejects a target symlink that points at a directory", func(t *testing.T) {
+		detail := symlinkDetail(t, "dirlink")
+		assert.Contains(t, detail, "symbolic link")
+		assert.Contains(t, detail, strconv.Quote(realDir))
+	})
+
+	t.Run("rejects dangling symlink without a real path", func(t *testing.T) {
+		detail := symlinkDetail(t, "dangling.txt")
+		assert.Contains(t, detail, "symbolic link")
+		assert.NotContains(t, detail, "Use the real path")
+	})
+
+	t.Run("escapes control characters in attacker-controlled names", func(t *testing.T) {
+		name := "evil\n\x1b[31m.txt"
+		if err := os.Symlink(filepath.Join("real", "requirements.txt"), filepath.Join(tmpDir, name)); err != nil {
+			t.Skipf("cannot create symlink with control characters in its name: %v", err)
+		}
+		detail := symlinkDetail(t, name)
+		assert.Contains(t, detail, "symbolic link")
+		assert.Equal(t, -1, strings.IndexFunc(detail, unicode.IsControl), "detail must not contain raw control characters")
+	})
+
+	t.Run("accepts a regular target reached through a symlinked parent directory", func(t *testing.T) {
+		results, err := FindFiles(context.Background(), logger.Nop(), tmpDir, WithTargetFile("dirlink/requirements.txt"))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"dirlink/requirements.txt"}, relPaths(t, results))
 	})
 }

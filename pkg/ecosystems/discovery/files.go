@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	snykecosystems "github.com/snyk/error-catalog-golang-public/opensource/ecosystems"
+
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/logger"
 )
 
@@ -31,7 +33,9 @@ type findOptions struct {
 // FindOption is a functional option for configuring file discovery.
 type FindOption func(*findOptions)
 
-// WithTargetFile adds a specific file to find.
+// WithTargetFile adds a specific file to find. A target whose final path
+// component is a symbolic link is rejected with an error naming the real path
+// to pass instead; symlinked parent directories are allowed.
 func WithTargetFile(file string) FindOption {
 	return func(o *findOptions) {
 		o.targetFiles = append(o.targetFiles, file)
@@ -107,6 +111,8 @@ type FindResult struct {
 // Finds all files specified in TargetFiles and all files matching any IncludeGlobs pattern.
 // Exclude pattern filters out directories and files from both modes.
 // Returns a deduplicated list of matching files.
+//
+// Symbolic links are never followed: the glob walk skips them and a symlinked target is an error.
 //
 // The search can be canceled via the context.
 func FindFiles(ctx context.Context, log logger.Logger, rootDir string, options ...FindOption) ([]FindResult, error) {
@@ -218,9 +224,12 @@ func findTargetFile(ctx context.Context, log logger.Logger, absRoot, targetFile 
 	}
 	targetPath = filepath.Clean(targetPath)
 
-	info, err := os.Stat(targetPath)
+	info, err := os.Lstat(targetPath)
 	if err != nil {
 		return FindResult{}, fmt.Errorf("target file %s not found: %w", targetFile, err)
+	}
+	if info.Mode()&fs.ModeSymlink != 0 {
+		return FindResult{}, symlinkTargetError(targetFile, targetPath)
 	}
 	if info.IsDir() {
 		return FindResult{}, fmt.Errorf("target file %s is a directory", targetFile)
@@ -247,6 +256,16 @@ func findTargetFile(ctx context.Context, log logger.Logger, absRoot, targetFile 
 	}, nil
 }
 
+// symlinkTargetError rejects a symlinked target. A dangling link must still
+// be rejected here rather than reported as not found.
+func symlinkTargetError(targetFile, targetPath string) error {
+	msg := fmt.Sprintf("Target file %q is a symbolic link; Snyk does not follow symbolic links.", targetFile)
+	if realPath, err := filepath.EvalSymlinks(targetPath); err == nil {
+		msg = fmt.Sprintf("%s Use the real path instead: %q", msg, realPath)
+	}
+	return snykecosystems.NewUnprocessableFileError(msg)
+}
+
 // walkDirectory traverses the directory tree and finds files matching the include pattern.
 func walkDirectory(ctx context.Context, log logger.Logger, absRoot string, opts *findOptions) ([]FindResult, error) {
 	// Pre-allocate with reasonable capacity to reduce allocations
@@ -268,6 +287,13 @@ func walkDirectory(ctx context.Context, log logger.Logger, absRoot string, opts 
 		relPath, err := filepath.Rel(absRoot, path)
 		if err != nil {
 			log.Error(ctx, "Failed to compute relative path", logger.Attr(logKeyPath, path), logger.Err(err))
+			return nil
+		}
+
+		// WalkDir reports a symlink to a directory as a non-directory entry, so
+		// this also keeps the walk from ever descending through one.
+		if d.Type()&fs.ModeSymlink != 0 {
+			log.Debug(ctx, "Skipping symbolic link", logger.Attr(logKeyPath, relPath))
 			return nil
 		}
 
