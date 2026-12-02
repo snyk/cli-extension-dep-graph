@@ -22,12 +22,41 @@ import (
 
 const PluginName = "legacycli"
 
+// GraphMode selects which dep-graph output the plugin asks the legacy CLI for.
+// `snyk sbom` uses GraphModeCaller, as its output is the raw graph unless -p is set;
+// `snyk test` uses the default for the pruned graph plus per-project error lines.
+type GraphMode int
+
+const (
+	// GraphModeEffectiveWithErrors (default) asks for --print-effective-graph-with-errors,
+	// or --print-graph when print-output-jsonl-with-errors is set. Transitional until
+	// `snyk test` prunes centrally for every resolver (SCAS-1061).
+	GraphModeEffectiveWithErrors GraphMode = iota
+	// GraphModeCaller passes the caller's graph flags through unchanged.
+	GraphModeCaller
+)
+
 type Resolver struct {
-	ictx gafworkflow.InvocationContext
+	ictx      gafworkflow.InvocationContext
+	graphMode GraphMode
 }
 
-func NewPlugin(ictx gafworkflow.InvocationContext) *Resolver {
-	return &Resolver{ictx: ictx}
+// Option configures a Resolver.
+type Option func(*Resolver)
+
+// WithGraphMode sets the graph the plugin asks the legacy CLI for.
+func WithGraphMode(mode GraphMode) Option {
+	return func(r *Resolver) {
+		r.graphMode = mode
+	}
+}
+
+func NewPlugin(ictx gafworkflow.InvocationContext, opts ...Option) *Resolver {
+	r := &Resolver{ictx: ictx}
+	for _, opt := range opts {
+		opt(r)
+	}
+	return r
 }
 
 func (l *Resolver) GetName() string {
@@ -64,7 +93,7 @@ func (l *Resolver) BuildDepGraphsFromDir(
 		return fmt.Errorf("cannot resolve dependencies without options")
 	}
 
-	legacyConfig := buildLegacyConfig(l.ictx.GetConfiguration(), opts)
+	legacyConfig := buildLegacyConfig(l.ictx.GetConfiguration(), opts, l.graphMode)
 
 	depGraphs, err := legacycli.InvokeLegacy(l.ictx, legacyConfig, l.ictx.GetEnhancedLogger())
 	if err != nil {
@@ -95,15 +124,19 @@ func (l *Resolver) BuildDepGraphsFromDir(
 // reported as processed. When non-empty, we write it onto the cloned config's FlagExcludePaths, overriding
 // whatever was already there: in every production path the user's `--exclude-paths` is also on opts, so the
 // live config's value is a subset of opts and the override is lossless.
-func buildLegacyConfig(src configuration.Configuration, opts *ecosystems.SCAPluginOptions) configuration.Configuration {
+//
+// In GraphModeCaller the graph flags are left as the caller set them.
+func buildLegacyConfig(src configuration.Configuration, opts *ecosystems.SCAPluginOptions, mode GraphMode) configuration.Configuration {
 	cfg := src.Clone()
 
-	cfg.Unset(workflow.FlagPrintEffectiveGraph)
+	if mode == GraphModeEffectiveWithErrors {
+		cfg.Unset(workflow.FlagPrintEffectiveGraph)
 
-	if cfg.GetBool(workflow.FlagPrintOutputJsonlWithErrors) {
-		cfg.Set(workflow.FlagPrintEffectiveGraphWithErrors, false)
-	} else {
-		cfg.Set(workflow.FlagPrintEffectiveGraphWithErrors, true)
+		if cfg.GetBool(workflow.FlagPrintOutputJsonlWithErrors) {
+			cfg.Set(workflow.FlagPrintEffectiveGraphWithErrors, false)
+		} else {
+			cfg.Set(workflow.FlagPrintEffectiveGraphWithErrors, true)
+		}
 	}
 
 	if len(opts.Global.ExcludePaths) > 0 {
