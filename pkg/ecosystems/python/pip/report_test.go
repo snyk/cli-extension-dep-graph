@@ -125,6 +125,31 @@ func TestClassifyPipError(t *testing.T) {
 			},
 			wantErrCode: "SNYK-OS-PYTHON-0004",
 		},
+		// Substring matches must not treat pin 1.0 as ignored when only 11.0 was.
+		"ignored_version_substring_not_a_match": {
+			err: &pipError{
+				err: fmt.Errorf("exit status 1"),
+				stderr: "ERROR: Ignored the following versions that require a different python version: " +
+					"11.0 Requires-Python >=3.11; 10.1 Requires-Python >=3.11\n" +
+					"ERROR: Could not find a version that satisfies the requirement missing-pkg==1.0 " +
+					"(from versions: none)\n" +
+					"ERROR: No matching distribution found for missing-pkg==1.0",
+			},
+			wantErrCode: "SNYK-OS-PYTHON-0004",
+		},
+		// PEP 508 markers after the pin must not prevent a real Requires-Python match.
+		"pinned_version_with_environment_marker_requires_newer_python": {
+			err: &pipError{
+				err: fmt.Errorf("exit status 1"),
+				stderr: "ERROR: Ignored the following versions that require a different python version: " +
+					"2.9.0 Requires-Python >=3.11\n" +
+					"ERROR: Could not find a version that satisfies the requirement " +
+					"dnspython==2.9.0; python_version >= \"3.8\" " +
+					"(from versions: 2.7.0, 2.8.0)\n" +
+					"ERROR: No matching distribution found for dnspython==2.9.0; python_version >= \"3.8\"",
+			},
+			wantErrCode: "SNYK-OS-PYTHON-0006",
+		},
 		"python_version_mismatch": {
 			err: &pipError{
 				err:    fmt.Errorf("exit status 1"),

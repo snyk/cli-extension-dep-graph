@@ -326,8 +326,9 @@ func classifyPipError(ctx context.Context, log logger.Logger, err error) error {
 // pinnedRequirementIgnoredForPythonVersion reports whether pip's stderr shows that
 // the exact pin from "Could not find a version that satisfies the requirement name==X"
 // was listed among versions ignored for a different Python version. Matching only the
-// pin's version (as "X Requires-Python") keeps unrelated Ignored…Requires-Python noise
-// from flipping a true package-not-found into a version-mismatch error.
+// pin's version (as a whole "X Requires-Python" token) keeps unrelated
+// Ignored…Requires-Python noise from flipping a true package-not-found into a
+// version-mismatch error.
 func pinnedRequirementIgnoredForPythonVersion(stderr string) bool {
 	const findPrefix = "Could not find a version that satisfies the requirement "
 	idx := strings.Index(stderr, findPrefix)
@@ -340,6 +341,10 @@ func pinnedRequirementIgnoredForPythonVersion(stderr string) bool {
 	if end != -1 {
 		req = rest[:end]
 	}
+	// Drop PEP 508 environment markers ("name==X; python_version >= \"3.8\"").
+	if semi := strings.IndexByte(req, ';'); semi != -1 {
+		req = req[:semi]
+	}
 	eq := strings.LastIndex(req, "==")
 	if eq == -1 || eq+2 >= len(req) {
 		return false
@@ -351,7 +356,33 @@ func pinnedRequirementIgnoredForPythonVersion(stderr string) bool {
 		return false
 	}
 	// pip lists ignored candidates as "VERSION Requires-Python …" (no package name).
-	return strings.Contains(stderr, version+" Requires-Python")
+	return containsIgnoredPythonVersion(stderr, version)
+}
+
+// containsIgnoredPythonVersion reports whether stderr lists version as a whole
+// ignored candidate ("VERSION Requires-Python"), not as a substring of a longer
+// version such as matching "1.0" inside "11.0".
+func containsIgnoredPythonVersion(stderr, version string) bool {
+	needle := version + " Requires-Python"
+	for start := 0; start <= len(stderr); {
+		i := strings.Index(stderr[start:], needle)
+		if i == -1 {
+			return false
+		}
+		abs := start + i
+		if abs == 0 || !isVersionTokenChar(stderr[abs-1]) {
+			return true
+		}
+		start = abs + 1
+	}
+	return false
+}
+
+func isVersionTokenChar(b byte) bool {
+	return (b >= '0' && b <= '9') ||
+		(b >= 'a' && b <= 'z') ||
+		(b >= 'A' && b <= 'Z') ||
+		b == '.' || b == '+' || b == '-' || b == '_'
 }
 
 // extractFailedPackageName attempts to extract the package name from pip error output.
