@@ -118,7 +118,7 @@ Symbolic links are never followed:
 - Include-glob matching skips symlinked files and does not descend into symlinked directories.
 - A symlinked root directory returns an unprocessable-file error naming the real path, in both glob and target modes. Symlinks in the directories above the root are allowed.
 - A target file (`WithTargetFile`) with a symlink anywhere from the root down to the target returns the same error, naming the real path to pass instead. A dangling symlink also errors, without a real path. A target outside the root only has its final component checked. This also applies to the default root manifest lookup of pip and pipenv, which goes through `WithTargetFile`.
-- Some plugins (uv, cargo, pnpm, bun, gradle) check their root manifest outside discovery and are not covered yet.
+- The default root manifest lookup (no `--file`, no `--all-projects`) of uv, cargo, pnpm, bun, gradle and nuget does not go through discovery and is not covered yet. Their `--file` and `--all-projects` paths are.
 
 ## Performance
 
@@ -136,6 +136,7 @@ Returns `[]FindResult` where each result contains:
 ## Error Handling
 
 - Returns error for invalid patterns or inaccessible root directory
+- Returns an unprocessable-file error for a symlinked root or target
 - Logs warnings for inaccessible files/directories but continues walking
 - Returns `context.Canceled` if operation is cancelled
 
