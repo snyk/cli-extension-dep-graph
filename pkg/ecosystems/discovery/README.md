@@ -116,9 +116,9 @@ WithExcludes("node_modules", ".*", "__pycache__", "*.pyc")
 Symbolic links are never followed:
 
 - Include-glob matching skips symlinked files and does not descend into symlinked directories.
-- A target file (`WithTargetFile`) that is itself a symlink returns an unprocessable-file error naming the real path to pass instead. A dangling symlink also errors, without a real path. This also applies to a plugin's default root-level manifest lookup done through `WithTargetFile` (e.g. pip, pipenv).
-- A regular target file reached through a symlinked parent directory is still accepted.
-- Some plugins (uv, cargo, pnpm, bun, gradle) check their root manifest outside discovery and are not covered yet.
+- A symlinked root directory returns an unprocessable-file error naming the real path, in both glob and target modes. Symlinks in the directories above the root are allowed.
+- A target file (`WithTargetFile`) with a symlink anywhere from the root down to the target returns the same error, naming the real path to pass instead. A dangling symlink also errors, without a real path. A target outside the root only has its final component checked.
+- `FindRootFile(ctx, log, dir, name)` is the shared root-manifest lookup for plugins: it returns nothing when `dir/name` is absent or a directory, and applies the rules above otherwise.
 
 ## Performance
 

@@ -479,6 +479,16 @@ func TestFindFiles_IncludeGlobDoesNotReportSymlinkedDirs(t *testing.T) {
 	assert.Equal(t, []string{"realdir/requirements.txt", "requirements.txt"}, relPaths(t, results))
 }
 
+func findSymlinkDetail(t *testing.T, root string, opts ...FindOption) string {
+	t.Helper()
+	_, err := FindFiles(context.Background(), logger.Nop(), root, opts...)
+	require.Error(t, err)
+	var snykErr snyk_errors.Error
+	require.True(t, errors.As(err, &snykErr), "error should be a catalog error")
+	assert.Equal(t, snykecosystems.NewUnprocessableFileError("").ErrorCode, snykErr.ErrorCode)
+	return snykErr.Detail
+}
+
 func TestFindFiles_TargetFileSymlink(t *testing.T) {
 	tmpDir := t.TempDir()
 	setupFiles(t, tmpDir, map[string]string{"real/requirements.txt": "test"})
@@ -493,12 +503,7 @@ func TestFindFiles_TargetFileSymlink(t *testing.T) {
 
 	symlinkDetail := func(t *testing.T, target string) string {
 		t.Helper()
-		_, err := FindFiles(context.Background(), logger.Nop(), tmpDir, WithTargetFile(target))
-		require.Error(t, err)
-		var snykErr snyk_errors.Error
-		require.True(t, errors.As(err, &snykErr), "error should be a catalog error")
-		assert.Equal(t, snykecosystems.NewUnprocessableFileError("").ErrorCode, snykErr.ErrorCode)
-		return snykErr.Detail
+		return findSymlinkDetail(t, tmpDir, WithTargetFile(target))
 	}
 
 	t.Run("rejects symlinked target and names the real path", func(t *testing.T) {
@@ -535,9 +540,67 @@ func TestFindFiles_TargetFileSymlink(t *testing.T) {
 		assert.Equal(t, -1, strings.IndexFunc(detail, unicode.IsControl), "detail must not contain raw control characters")
 	})
 
-	t.Run("accepts a regular target reached through a symlinked parent directory", func(t *testing.T) {
-		results, err := FindFiles(context.Background(), logger.Nop(), tmpDir, WithTargetFile("dirlink/requirements.txt"))
-		require.NoError(t, err)
-		assert.Equal(t, []string{"dirlink/requirements.txt"}, relPaths(t, results))
+	t.Run("rejects a target below a symlinked parent directory inside the root", func(t *testing.T) {
+		detail := symlinkDetail(t, "dirlink/requirements.txt")
+		assert.Contains(t, detail, strconv.Quote(realDir))
 	})
+
+	t.Run("only checks the final component of a target outside the root", func(t *testing.T) {
+		results, err := FindFiles(context.Background(), logger.Nop(), filepath.Join(tmpDir, "real"), WithTargetFile("../dirlink/requirements.txt"))
+		require.NoError(t, err)
+		assert.Len(t, results, 1)
+	})
+}
+
+func TestFindFiles_SymlinkedRoot(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	setupFiles(t, base, map[string]string{"root/requirements.txt": "test"})
+	realRoot := filepath.Join(base, "root")
+	symlinkOrSkip(t, realRoot, filepath.Join(base, "root-link"))
+	symlinkOrSkip(t, base, filepath.Join(base, "parent-link"))
+
+	for name, opt := range map[string]FindOption{
+		"include glob": WithInclude("requirements*.txt"),
+		"target file":  WithTargetFile("requirements.txt"),
+	} {
+		for suffix, label := range map[string]string{"": "", string(filepath.Separator): " with trailing separator"} {
+			t.Run("rejects symlinked root in "+name+" mode"+label, func(t *testing.T) {
+				assert.Contains(t, findSymlinkDetail(t, filepath.Join(base, "root-link")+suffix, opt), strconv.Quote(realRoot))
+			})
+		}
+		t.Run("accepts a root below a symlinked parent in "+name+" mode", func(t *testing.T) {
+			results, err := FindFiles(context.Background(), logger.Nop(), filepath.Join(base, "parent-link", "root"), opt)
+			require.NoError(t, err)
+			assert.Equal(t, []string{"requirements.txt"}, relPaths(t, results))
+		})
+	}
+}
+
+func TestFindRootFile(t *testing.T) {
+	tmpDir := t.TempDir()
+	setupFiles(t, tmpDir, map[string]string{"Cargo.toml": "test", "real.toml": "test"})
+	require.NoError(t, os.Mkdir(filepath.Join(tmpDir, "Dir.toml"), 0755))
+	symlinkOrSkip(t, "real.toml", filepath.Join(tmpDir, "link.toml"))
+	symlinkOrSkip(t, "missing.toml", filepath.Join(tmpDir, "dangling.toml"))
+	find := func(name string) ([]FindResult, error) {
+		return FindRootFile(context.Background(), logger.Nop(), tmpDir, name)
+	}
+
+	results, err := find("Cargo.toml")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Cargo.toml"}, relPaths(t, results))
+
+	for _, name := range []string{"absent.toml", "Dir.toml"} {
+		results, err = find(name)
+		require.NoError(t, err)
+		assert.Nil(t, results, name)
+	}
+
+	for _, name := range []string{"link.toml", "dangling.toml"} {
+		_, err = find(name)
+		var snykErr snyk_errors.Error
+		require.True(t, errors.As(err, &snykErr), name)
+		assert.Equal(t, snykecosystems.NewUnprocessableFileError("").ErrorCode, snykErr.ErrorCode)
+	}
 }

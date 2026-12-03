@@ -33,9 +33,10 @@ type findOptions struct {
 // FindOption is a functional option for configuring file discovery.
 type FindOption func(*findOptions)
 
-// WithTargetFile adds a specific file to find. A target whose final path
-// component is a symbolic link is rejected with an error naming the real path
-// to pass instead; symlinked parent directories are allowed.
+// WithTargetFile adds a specific file to find. A target is rejected with an
+// error naming the real path to pass instead when any component from the root
+// down to the target is a symbolic link; a target outside the root only has its
+// final component checked.
 func WithTargetFile(file string) FindOption {
 	return func(o *findOptions) {
 		o.targetFiles = append(o.targetFiles, file)
@@ -112,7 +113,9 @@ type FindResult struct {
 // Exclude pattern filters out directories and files from both modes.
 // Returns a deduplicated list of matching files.
 //
-// Symbolic links are never followed: the glob walk skips them and a symlinked target is an error.
+// Symbolic links are never followed: the glob walk skips them, and a symlinked
+// root or a target with a symlink at or below the root is an error. Symlinks in
+// the directories above the root are allowed.
 //
 // The search can be canceled via the context.
 func FindFiles(ctx context.Context, log logger.Logger, rootDir string, options ...FindOption) ([]FindResult, error) {
@@ -137,6 +140,10 @@ func FindFiles(ctx context.Context, log logger.Logger, rootDir string, options .
 	absRoot, err := filepath.Abs(rootDir)
 	if err != nil {
 		return nil, fmt.Errorf("failed to resolve absolute path for %s: %w", rootDir, err)
+	}
+
+	if err := rejectSymlinks(filepath.Dir(absRoot), absRoot); err != nil {
+		return nil, err
 	}
 
 	log.Debug(ctx, "Starting file discovery",
@@ -228,8 +235,8 @@ func findTargetFile(ctx context.Context, log logger.Logger, absRoot, targetFile 
 	if err != nil {
 		return FindResult{}, fmt.Errorf("target file %s not found: %w", targetFile, err)
 	}
-	if info.Mode()&fs.ModeSymlink != 0 {
-		return FindResult{}, symlinkTargetError(targetFile, targetPath)
+	if symlinkErr := rejectSymlinks(absRoot, targetPath); symlinkErr != nil {
+		return FindResult{}, symlinkErr
 	}
 	if info.IsDir() {
 		return FindResult{}, fmt.Errorf("target file %s is a directory", targetFile)
@@ -256,14 +263,38 @@ func findTargetFile(ctx context.Context, log logger.Logger, absRoot, targetFile 
 	}, nil
 }
 
-// symlinkTargetError rejects a symlinked target. A dangling link must still
-// be rejected here rather than reported as not found.
-func symlinkTargetError(targetFile, targetPath string) error {
-	msg := fmt.Sprintf("Target file %q is a symbolic link; Snyk does not follow symbolic links.", targetFile)
-	if realPath, err := filepath.EvalSymlinks(targetPath); err == nil {
-		msg = fmt.Sprintf("%s Use the real path instead: %q", msg, realPath)
+// rejectSymlinks returns an error for the first symlink on the way from
+// absRoot down to path, so a symlinked parent cannot smuggle in files from
+// elsewhere. A path outside absRoot only has its final component checked. A
+// dangling link must be rejected here rather than reported as not found.
+func rejectSymlinks(absRoot, path string) error {
+	rel, err := filepath.Rel(absRoot, path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		absRoot, rel = filepath.Dir(path), filepath.Base(path)
 	}
-	return snykecosystems.NewUnprocessableFileError(msg)
+	cur := absRoot
+	for _, segment := range strings.Split(rel, string(filepath.Separator)) {
+		cur = filepath.Join(cur, segment)
+		if info, err := os.Lstat(cur); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+			msg := fmt.Sprintf("Path %q is a symbolic link; Snyk does not follow symbolic links.", cur)
+			if realPath, err := filepath.EvalSymlinks(cur); err == nil {
+				msg = fmt.Sprintf("%s Use the real path instead: %q", msg, realPath)
+			}
+			return snykecosystems.NewUnprocessableFileError(msg)
+		}
+	}
+	return nil
+}
+
+// FindRootFile looks up a plugin's root-level manifest. It returns nothing when
+// dir/name is absent or a real directory, and otherwise goes through FindFiles
+// so a symlinked (also dangling) manifest is rejected like any other target.
+func FindRootFile(ctx context.Context, log logger.Logger, dir, name string) ([]FindResult, error) {
+	info, err := os.Lstat(filepath.Join(dir, name))
+	if err == nil && !info.IsDir() {
+		return FindFiles(ctx, log, dir, WithTargetFile(name))
+	}
+	return nil, nil
 }
 
 // walkDirectory traverses the directory tree and finds files matching the include pattern.
