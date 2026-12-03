@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 
 	"github.com/snyk/error-catalog-golang-public/opensource/ecosystems"
@@ -323,6 +324,11 @@ func classifyPipError(ctx context.Context, log logger.Logger, err error) error {
 	)
 }
 
+// pinnedRequirementRE captures name==version from pip's "Could not find a version…"
+// line, stopping before whitespace or a PEP 508 marker (';').
+var pinnedRequirementRE = regexp.MustCompile(
+	`Could not find a version that satisfies the requirement ([^;\s]+)==([^;\s]+)`)
+
 // pinnedRequirementIgnoredForPythonVersion reports whether pip's stderr shows that
 // the exact pin from "Could not find a version that satisfies the requirement name==X"
 // was listed among versions ignored for a different Python version. Matching only the
@@ -330,59 +336,18 @@ func classifyPipError(ctx context.Context, log logger.Logger, err error) error {
 // Ignored…Requires-Python noise from flipping a true package-not-found into a
 // version-mismatch error.
 func pinnedRequirementIgnoredForPythonVersion(stderr string) bool {
-	const findPrefix = "Could not find a version that satisfies the requirement "
-	idx := strings.Index(stderr, findPrefix)
-	if idx == -1 {
-		return false
-	}
-	rest := stderr[idx+len(findPrefix):]
-	end := strings.IndexAny(rest, " \n\r\t")
-	req := rest
-	if end != -1 {
-		req = rest[:end]
-	}
-	// Drop PEP 508 environment markers ("name==X; python_version >= \"3.8\"").
-	if semi := strings.IndexByte(req, ';'); semi != -1 {
-		req = req[:semi]
-	}
-	eq := strings.LastIndex(req, "==")
-	if eq == -1 || eq+2 >= len(req) {
-		return false
-	}
-	version := req[eq+2:]
-
 	const ignoredMarker = "Ignored the following versions that require a different python version"
 	if !strings.Contains(stderr, ignoredMarker) {
 		return false
 	}
-	// pip lists ignored candidates as "VERSION Requires-Python …" (no package name).
-	return containsIgnoredPythonVersion(stderr, version)
-}
-
-// containsIgnoredPythonVersion reports whether stderr lists version as a whole
-// ignored candidate ("VERSION Requires-Python"), not as a substring of a longer
-// version such as matching "1.0" inside "11.0".
-func containsIgnoredPythonVersion(stderr, version string) bool {
-	needle := version + " Requires-Python"
-	for start := 0; start <= len(stderr); {
-		i := strings.Index(stderr[start:], needle)
-		if i == -1 {
-			return false
-		}
-		abs := start + i
-		if abs == 0 || !isVersionTokenChar(stderr[abs-1]) {
-			return true
-		}
-		start = abs + 1
+	m := pinnedRequirementRE.FindStringSubmatch(stderr)
+	if m == nil {
+		return false
 	}
-	return false
-}
-
-func isVersionTokenChar(b byte) bool {
-	return (b >= '0' && b <= '9') ||
-		(b >= 'a' && b <= 'z') ||
-		(b >= 'A' && b <= 'Z') ||
-		b == '.' || b == '+' || b == '-' || b == '_'
+	version := m[2]
+	// Bound the version token so "1.0" does not match inside "11.0 Requires-Python".
+	ignoredVersionRE := regexp.MustCompile(`(?:^|[^0-9A-Za-z.+_-])` + regexp.QuoteMeta(version) + ` Requires-Python`)
+	return ignoredVersionRE.MatchString(stderr)
 }
 
 // extractFailedPackageName attempts to extract the package name from pip error output.
