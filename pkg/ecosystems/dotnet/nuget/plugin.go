@@ -553,7 +553,7 @@ func (p Plugin) discoverTargetFiles(
 	default:
 		// Check the root directory only; return empty (not an error) when it
 		// holds no .NET target file.
-		return rootTargetFiles(dir)
+		return rootTargetFiles(ctx, log, dir)
 	}
 }
 
@@ -566,7 +566,7 @@ func (p Plugin) discoverTargetFiles(
 // a single project, taking the first hit in DETECTABLE_FILES order. Returning
 // every match would turn one project into three, since a scan without
 // --all-projects still emits every result a plugin produces.
-func rootTargetFiles(dir string) ([]discovery.FindResult, error) {
+func rootTargetFiles(ctx context.Context, log logger.Logger, dir string) ([]discovery.FindResult, error) {
 	// FindResult.Path is absolute. dir is frequently "." here, and a relative
 	// path would leave the project with no directory to be named after.
 	absDir, err := filepath.Abs(dir)
@@ -599,9 +599,11 @@ func rootTargetFiles(dir string) ([]discovery.FindResult, error) {
 			continue
 		}
 
-		relPath := filepath.Join(candidate.subdir, candidate.name)
-
-		return []discovery.FindResult{{Path: filepath.Join(absDir, relPath), RelPath: relPath}}, nil
+		files, err := discovery.FindRootFile(ctx, log, absDir, filepath.Join(candidate.subdir, candidate.name))
+		if err != nil {
+			return nil, fmt.Errorf("finding the root .NET target file: %w", err)
+		}
+		return files, nil
 	}
 
 	return nil, nil

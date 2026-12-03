@@ -118,7 +118,7 @@ Symbolic links are never followed:
 - Include-glob matching skips symlinked files and does not descend into symlinked directories.
 - A symlinked root directory returns an unprocessable-file error naming the real path, in both glob and target modes. Symlinks in the directories above the root are allowed.
 - A target file (`WithTargetFile`) with a symlink anywhere from the root down to the target returns the same error, naming the real path to pass instead. A dangling symlink also errors, without a real path. A target outside the root only has its final component checked. This also applies to the default root manifest lookup of pip and pipenv, which goes through `WithTargetFile`.
-- The default root manifest lookup (no `--file`, no `--all-projects`) of uv, cargo, pnpm, bun, gradle and nuget does not go through discovery and is not covered yet. Their `--file` and `--all-projects` paths are.
+- `FindRootFile` is the shared root-manifest lookup for plugins: it returns nothing when the file is absent or a directory, and otherwise applies the rules above.
 
 ## Performance
 

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/snyk/error-catalog-golang-public/snyk_errors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -1292,4 +1293,26 @@ func TestPlugin_AssetsProjectNameDoesNotChangeAProjectJSONName(t *testing.T) {
 		assert.Equal(t, "FromProjectJSON", results[0].ProjectDescriptor.Identity.RootComponentName,
 			"--assets-project-name=%t must not change a project.json name", assetsProjectName)
 	}
+}
+
+func TestPlugin_DiscoverTargetFiles_RejectsSymlinkedRootManifest(t *testing.T) {
+	scatest.RequireRejectsSymlinkedManifest(t, packagesConfigFile, func(dir string) error {
+		_, err := Plugin{}.discoverTargetFiles(t.Context(), logger.Nop(), dir, ecosystems.NewPluginOptions())
+		return err
+	})
+}
+
+func TestPlugin_DiscoverTargetFiles_RejectsSymlinkedObjDir(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "real-obj"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "real-obj", projectAssetsFile), nil, 0o600))
+	if err := os.Symlink("real-obj", filepath.Join(dir, objDir)); err != nil {
+		t.Skipf("symlinks not supported on this platform: %v", err)
+	}
+
+	_, err := Plugin{}.discoverTargetFiles(t.Context(), logger.Nop(), dir, ecosystems.NewPluginOptions())
+
+	var snykErr snyk_errors.Error
+	require.True(t, errors.As(err, &snykErr), "error should be a catalog error")
+	assert.Contains(t, snykErr.Detail, "symbolic link")
 }

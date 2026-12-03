@@ -287,6 +287,18 @@ func rejectSymlinks(absRoot, path string) error {
 	return nil
 }
 
+// FindRootFile looks up a plugin's root-level manifest. It returns nothing when
+// dir/name is absent or a real directory, and otherwise goes through FindFiles
+// so a symlinked (also dangling) manifest is rejected like any other target
+// instead of being followed by a plain stat.
+func FindRootFile(ctx context.Context, log logger.Logger, dir, name string) ([]FindResult, error) {
+	info, err := os.Lstat(filepath.Join(dir, name))
+	if err == nil && !info.IsDir() {
+		return FindFiles(ctx, log, dir, WithTargetFile(name))
+	}
+	return nil, nil
+}
+
 // walkDirectory traverses the directory tree and finds files matching the include pattern.
 func walkDirectory(ctx context.Context, log logger.Logger, absRoot string, opts *findOptions) ([]FindResult, error) {
 	// Pre-allocate with reasonable capacity to reduce allocations

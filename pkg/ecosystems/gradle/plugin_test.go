@@ -14,6 +14,7 @@ import (
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/logger"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/metadata"
+	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/scatest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -633,4 +634,11 @@ func TestPlugin_DiscoverAllGradleProjects_HonorsExcludePaths(t *testing.T) {
 		"discovery must skip the path supplied via opts.Global.ExcludePaths")
 	assert.Contains(t, rels, "build.gradle")
 	assert.Contains(t, rels, "b/build.gradle")
+}
+
+func TestPlugin_DiscoverGradleFiles_RejectsSymlinkedRootBuildFile(t *testing.T) {
+	scatest.RequireRejectsSymlinkedManifest(t, "build.gradle", func(dir string) error {
+		_, err := Plugin{}.discoverGradleFiles(t.Context(), logger.Nop(), dir, ecosystems.NewPluginOptions())
+		return err
+	})
 }

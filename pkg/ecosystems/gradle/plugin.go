@@ -141,24 +141,24 @@ func (p Plugin) discoverGradleFiles(ctx context.Context, log logger.Logger, dir 
 
 	default:
 		// Find best build file in root directory (priority order)
-		return p.findBestBuildFile(dir)
+		return p.findBestBuildFile(ctx, log, dir)
 	}
 }
 
 // findBestBuildFile finds the highest priority Gradle file in the root directory only.
 // Priority order: build.gradle, build.gradle.kts, settings.gradle, settings.gradle.kts
 // Build files are scan targets; settings files indicate project root for multi-project builds.
-func (p Plugin) findBestBuildFile(dir string) ([]discovery.FindResult, error) {
+func (p Plugin) findBestBuildFile(ctx context.Context, log logger.Logger, dir string) ([]discovery.FindResult, error) {
 	// Check all files in priority order
 	gradleFiles := []string{"build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"}
 
 	for _, filename := range gradleFiles {
-		filePath := filepath.Join(dir, filename)
-		if _, err := os.Stat(filePath); err == nil {
-			return []discovery.FindResult{{
-				Path:    filePath,
-				RelPath: filename,
-			}}, nil
+		files, err := discovery.FindRootFile(ctx, log, dir, filename)
+		if err != nil {
+			return nil, fmt.Errorf("failed to find %s: %w", filename, err)
+		}
+		if len(files) > 0 {
+			return files, nil
 		}
 	}
 

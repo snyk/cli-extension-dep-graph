@@ -613,3 +613,42 @@ func TestFindFiles_SymlinkedRoot(t *testing.T) {
 		assert.Equal(t, []string{"requirements.txt"}, relPaths(t, results))
 	})
 }
+
+func TestFindRootFile(t *testing.T) {
+	tmpDir := t.TempDir()
+	setupFiles(t, tmpDir, map[string]string{"Cargo.toml": "test", "real.toml": "test"})
+	require.NoError(t, os.Mkdir(filepath.Join(tmpDir, "Dir.toml"), 0755))
+	symlinkOrSkip(t, "real.toml", filepath.Join(tmpDir, "link.toml"))
+	symlinkOrSkip(t, "missing.toml", filepath.Join(tmpDir, "dangling.toml"))
+
+	tests := []struct {
+		name    string
+		file    string
+		want    []string
+		wantErr bool
+	}{
+		{name: "regular file is found", file: "Cargo.toml", want: []string{"Cargo.toml"}},
+		{name: "absent file yields nothing", file: "absent.toml"},
+		{name: "directory with the manifest's name yields nothing", file: "Dir.toml"},
+		{name: "symlink is rejected", file: "link.toml", wantErr: true},
+		{name: "dangling symlink is rejected", file: "dangling.toml", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			results, err := FindRootFile(context.Background(), logger.Nop(), tmpDir, tt.file)
+			if tt.wantErr {
+				var snykErr snyk_errors.Error
+				require.True(t, errors.As(err, &snykErr), "error should be a catalog error")
+				assert.Equal(t, snykecosystems.NewUnprocessableFileError("").ErrorCode, snykErr.ErrorCode)
+				assert.Contains(t, snykErr.Detail, "symbolic link")
+				return
+			}
+			require.NoError(t, err)
+			if tt.want == nil {
+				assert.Nil(t, results)
+				return
+			}
+			assert.Equal(t, tt.want, relPaths(t, results))
+		})
+	}
+}

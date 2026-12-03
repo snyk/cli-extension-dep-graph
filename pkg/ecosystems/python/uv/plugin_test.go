@@ -1047,7 +1047,6 @@ func TestPlugin_DiscoverLockFiles(t *testing.T) {
 			}
 
 			require.NoError(t, err)
-			require.NotNil(t, files)
 
 			// Extract relative paths from results
 			relPaths := make([]string, len(files))
@@ -1087,4 +1086,11 @@ func createFiles(t *testing.T, files ...string) string {
 	}
 
 	return tmpDir
+}
+
+func TestPlugin_DiscoverLockFiles_RejectsSymlinkedRootLockfile(t *testing.T) {
+	scatest.RequireRejectsSymlinkedManifest(t, LockFileName, func(dir string) error {
+		_, err := NewPlugin(&MockClient{}, nil, "").discoverLockFiles(t.Context(), logger.Nop(), dir, "", ecosystems.NewPluginOptions())
+		return err
+	})
 }
