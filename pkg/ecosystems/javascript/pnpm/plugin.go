@@ -298,11 +298,11 @@ func discoverLockFiles(
 		return files, nil
 
 	default:
-		rootLock := filepath.Join(dir, pnpmLockFile)
-		if !fileExists(rootLock) {
-			return nil, nil
+		files, err := discovery.FindRootFile(ctx, log, dir, pnpmLockFile)
+		if err != nil {
+			return nil, fmt.Errorf("finding the root pnpm-lock.yaml: %w", err)
 		}
-		return []discovery.FindResult{{Path: rootLock, RelPath: pnpmLockFile}}, nil
+		return files, nil
 	}
 }
 

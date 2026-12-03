@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 
 	"github.com/snyk/dep-graph/go/pkg/depgraph"
@@ -440,18 +439,11 @@ func (p Plugin) discoverLockFiles(
 		if targetFile != "" {
 			findOpts = append(findOpts, discovery.WithTargetFile(targetFile))
 		} else {
-			rootLockPath := filepath.Join(dir, LockFileName)
-			// Default to root uv.lock file if it exists
-			if fileExists(rootLockPath) {
-				findRes := []discovery.FindResult{{
-					Path:    rootLockPath,
-					RelPath: LockFileName,
-				}}
-				return findRes, nil
+			files, err := discovery.FindRootFile(ctx, log, dir, LockFileName)
+			if err != nil {
+				return nil, fmt.Errorf("failed to find uv lockfile(s): %w", err)
 			}
-
-			// No root uv.lock file and no targetFile specified - return empty slice
-			return []discovery.FindResult{}, nil
+			return files, nil
 		}
 	}
 
@@ -460,14 +452,6 @@ func (p Plugin) discoverLockFiles(
 		return nil, fmt.Errorf("failed to find uv lockfile(s): %w", err)
 	}
 	return files, nil
-}
-
-func fileExists(path string) bool {
-	info, err := os.Stat(path)
-	if err != nil {
-		return false
-	}
-	return !info.IsDir()
 }
 
 var _ scaecosystems.SCAPlugin = (*Plugin)(nil)
