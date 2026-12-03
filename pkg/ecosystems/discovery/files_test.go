@@ -45,7 +45,7 @@ func TestFindFiles_TargetFile(t *testing.T) {
 
 	outsideDir := t.TempDir()
 	outsideFile := filepath.Join(outsideDir, "outside-requirements.txt")
-	require.NoError(t, os.WriteFile(outsideFile, []byte("test"), 0o644))
+	require.NoError(t, os.WriteFile(outsideFile, []byte("test"), 0644))
 
 	outsideRelPath, err := filepath.Rel(tmpDir, outsideFile)
 	require.NoError(t, err)
@@ -548,6 +548,12 @@ func TestFindFiles_TargetFileSymlink(t *testing.T) {
 	t.Run("rejects a symlinked target outside the root", func(t *testing.T) {
 		detail := findSymlinkDetail(t, filepath.Join(tmpDir, "real"), WithTargetFile("../link.txt"))
 		assert.Contains(t, detail, strconv.Quote(realPath))
+	})
+
+	t.Run("rejects a target below a symlinked parent whose name starts with dots", func(t *testing.T) {
+		symlinkOrSkip(t, realDir, filepath.Join(tmpDir, "..data"))
+		detail := symlinkDetail(t, "..data/requirements.txt")
+		assert.Contains(t, detail, strconv.Quote(realDir))
 	})
 
 	t.Run("rejects a target below a dangling symlinked parent", func(t *testing.T) {

@@ -142,15 +142,8 @@ func FindFiles(ctx context.Context, log logger.Logger, rootDir string, options .
 		return nil, fmt.Errorf("failed to resolve absolute path for %s: %w", rootDir, err)
 	}
 
-	if filepath.Clean(rootDir) == "." {
-		// Getwd honours $PWD, which can name the working directory through a
-		// symlink the caller never chose.
-		if absRoot, err = filepath.EvalSymlinks(absRoot); err != nil {
-			return nil, fmt.Errorf("failed to resolve working directory %s: %w", rootDir, err)
-		}
-	}
-
-	if err := rejectSymlinks(filepath.Dir(absRoot), absRoot); err != nil {
+	cleanRoot := filepath.Clean(rootDir)
+	if err := rejectSymlinks(filepath.Dir(cleanRoot), cleanRoot); err != nil {
 		return nil, err
 	}
 
@@ -276,8 +269,8 @@ func findTargetFile(ctx context.Context, log logger.Logger, absRoot, targetFile 
 // elsewhere. A path outside absRoot only has its final component checked. A
 // dangling link must be rejected here rather than reported as not found.
 func rejectSymlinks(absRoot, path string) error {
-	rel, _ := filepath.Rel(absRoot, path) // an error leaves rel empty, which is not local
-	if !filepath.IsLocal(rel) {
+	rel, err := filepath.Rel(absRoot, path)
+	if err != nil || !filepath.IsLocal(rel) {
 		absRoot, rel = filepath.Dir(path), filepath.Base(path)
 	}
 	cur := absRoot
