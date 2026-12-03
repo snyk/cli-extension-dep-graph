@@ -588,6 +588,18 @@ func TestFindFiles_SymlinkedRoot(t *testing.T) {
 		assert.Contains(t, detail, strconv.Quote(realRoot))
 	})
 
+	t.Run("rejects a relative symlinked root", func(t *testing.T) {
+		t.Chdir(base)
+		assert.Contains(t, findSymlinkDetail(t, "root-link", WithInclude("requirements*.txt")), "symbolic link")
+	})
+
+	t.Run("accepts a relative root below a symlinked parent", func(t *testing.T) {
+		t.Chdir(base)
+		results, err := FindFiles(ctx, log, filepath.Join("parent-link", "root"), WithInclude("requirements*.txt"))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"requirements.txt"}, relPaths(t, results))
+	})
+
 	t.Run("accepts a root below a symlinked parent", func(t *testing.T) {
 		results, err := FindFiles(ctx, log, filepath.Join(base, "parent-link", "root"), WithInclude("requirements*.txt"))
 		require.NoError(t, err)
