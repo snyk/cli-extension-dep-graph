@@ -599,7 +599,7 @@ func rootTargetFiles(ctx context.Context, log logger.Logger, dir string) ([]disc
 			continue
 		}
 
-		files, err := discovery.FindRootFile(ctx, log, absDir, filepath.Join(candidate.subdir, candidate.name))
+		files, err := discovery.FindRootFile(ctx, log, dir, filepath.Join(candidate.subdir, candidate.name))
 		if err != nil {
 			return nil, fmt.Errorf("finding the root .NET target file: %w", err)
 		}

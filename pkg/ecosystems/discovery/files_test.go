@@ -649,6 +649,7 @@ func TestFindRootFile(t *testing.T) {
 				return
 			}
 			assert.Equal(t, tt.want, relPaths(t, results))
+			assert.Equal(t, filepath.Join(tmpDir, tt.file), results[0].Path)
 		})
 	}
 }

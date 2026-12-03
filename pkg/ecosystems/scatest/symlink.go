@@ -19,11 +19,14 @@ import (
 func RequireRejectsSymlinkedManifest(t *testing.T, name string, discover func(dir string) error) {
 	t.Helper()
 
-	for label, target := range map[string]string{"symlink": "real-" + name, "dangling symlink": "missing-" + name} {
-		t.Run(label, func(t *testing.T) {
+	for _, tc := range []struct{ label, target string }{
+		{"symlink", "real-" + name},
+		{"dangling symlink", "missing-" + name},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
 			dir := t.TempDir()
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "real-"+name), nil, 0o600))
-			if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
+			if err := os.Symlink(tc.target, filepath.Join(dir, name)); err != nil {
 				t.Skipf("symlinks not supported on this platform: %v", err)
 			}
 

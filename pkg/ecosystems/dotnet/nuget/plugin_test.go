@@ -1316,3 +1316,20 @@ func TestPlugin_DiscoverTargetFiles_RejectsSymlinkedObjDir(t *testing.T) {
 	require.True(t, errors.As(err, &snykErr), "error should be a catalog error")
 	assert.Contains(t, snykErr.Detail, "symbolic link")
 }
+
+func TestPlugin_DiscoverTargetFiles_AcceptsCurrentDirectoryReachedThroughSymlink(t *testing.T) {
+	base := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(base, "real"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(base, "real", packagesConfigFile), nil, 0o600))
+	if err := os.Symlink("real", filepath.Join(base, "link")); err != nil {
+		t.Skipf("symlinks not supported on this platform: %v", err)
+	}
+	t.Chdir(filepath.Join(base, "link"))
+
+	files, err := Plugin{}.discoverTargetFiles(t.Context(), logger.Nop(), ".", ecosystems.NewPluginOptions())
+
+	require.NoError(t, err)
+	require.Len(t, files, 1)
+	assert.Equal(t, packagesConfigFile, files[0].RelPath)
+	assert.True(t, filepath.IsAbs(files[0].Path))
+}

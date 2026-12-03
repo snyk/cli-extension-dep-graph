@@ -429,9 +429,15 @@ func (p Plugin) convertProjects(
 }
 
 // relativeTargetFile returns absFile as a path relative to dir.
-// If filepath.Rel fails (e.g. different volumes on Windows), absFile is returned as-is.
+// If dir cannot be made absolute or filepath.Rel fails (e.g. different volumes
+// on Windows), absFile is returned as-is.
 func relativeTargetFile(dir, absFile string) string {
-	rel, err := filepath.Rel(dir, absFile)
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return absFile
+	}
+
+	rel, err := filepath.Rel(absDir, absFile)
 	if err != nil {
 		return absFile
 	}

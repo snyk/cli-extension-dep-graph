@@ -41,6 +41,14 @@ func TestRelativeTargetFile(t *testing.T) {
 		got := relativeTargetFile("/project", "/project/build.gradle.kts")
 		assert.Equal(t, "build.gradle.kts", got)
 	})
+
+	t.Run("resolves a relative dir against the working directory", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		wd, err := os.Getwd()
+		require.NoError(t, err)
+
+		assert.Equal(t, "build.gradle", relativeTargetFile(".", filepath.Join(wd, "build.gradle")))
+	})
 }
 
 // ── isBuildFile ───────────────────────────────────────────────────────────────

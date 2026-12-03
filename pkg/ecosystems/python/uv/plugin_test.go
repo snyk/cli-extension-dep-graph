@@ -986,11 +986,11 @@ func TestPlugin_DiscoverLockFiles(t *testing.T) {
 			expectedFiles: []string{"uv.lock"},
 		},
 		{
-			name:          "AllProjects false, targetFile empty - no root file returns empty slice",
+			name:          "AllProjects false, targetFile empty - no root file returns no files",
 			files:         []string{"project1/uv.lock"},
 			allProjects:   false,
 			targetFile:    "",
-			expectedFiles: []string{}, // Empty slice, no error
+			expectedFiles: []string{}, // No files, no error
 		},
 
 		// ========== AllProjects = false, targetFile != "" ==========
