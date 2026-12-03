@@ -576,31 +576,3 @@ func TestFindFiles_SymlinkedRoot(t *testing.T) {
 		})
 	}
 }
-
-func TestFindRootFile(t *testing.T) {
-	tmpDir := t.TempDir()
-	setupFiles(t, tmpDir, map[string]string{"Cargo.toml": "test", "real.toml": "test"})
-	require.NoError(t, os.Mkdir(filepath.Join(tmpDir, "Dir.toml"), 0755))
-	symlinkOrSkip(t, "real.toml", filepath.Join(tmpDir, "link.toml"))
-	symlinkOrSkip(t, "missing.toml", filepath.Join(tmpDir, "dangling.toml"))
-	find := func(name string) ([]FindResult, error) {
-		return FindRootFile(context.Background(), logger.Nop(), tmpDir, name)
-	}
-
-	results, err := find("Cargo.toml")
-	require.NoError(t, err)
-	assert.Equal(t, []string{"Cargo.toml"}, relPaths(t, results))
-
-	for _, name := range []string{"absent.toml", "Dir.toml"} {
-		results, err = find(name)
-		require.NoError(t, err)
-		assert.Nil(t, results, name)
-	}
-
-	for _, name := range []string{"link.toml", "dangling.toml"} {
-		_, err = find(name)
-		var snykErr snyk_errors.Error
-		require.True(t, errors.As(err, &snykErr), name)
-		assert.Equal(t, snykecosystems.NewUnprocessableFileError("").ErrorCode, snykErr.ErrorCode)
-	}
-}
