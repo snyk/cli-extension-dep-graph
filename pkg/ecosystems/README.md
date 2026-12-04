@@ -354,6 +354,32 @@ To add support for a new ecosystem:
    }
    ```
 
+5. **Forward arguments after `--`** (if the plugin runs a build tool): see [Arguments after `--`](#arguments-after---).
+
+## Arguments after `--`
+
+`snyk test [flags] -- <args>` passes `<args>` to the build tool a resolver runs, as the legacy plugins do. Snyk stops parsing its own flags at the first `--`, so `-- --init-script x.gradle` reaches the build tool rather than setting Snyk's `--init-script`.
+
+```
+snyk test -- --no-configure-on-demand -Dscan.tag.snyk
+```
+
+| Ecosystem | Honours `-- <args>` | Details |
+|-----------|---------------------|---------|
+| Gradle | Yes | [Rejected flags and legacy `--configuration`](./gradle/README.md#arguments-after---) |
+| Python, JS, Cargo, .NET, Bazel | Not yet | |
+
+Update this table when an ecosystem starts consuming the arguments.
+
+### Consuming them in a plugin
+
+Both option builders put the tail on `options.Global.BuildToolArgs`; it is empty when the CLI did not run the scan. Each plugin decides:
+
+- where the arguments go in its invocation, relative to its own; and
+- which flags to reject, before running anything, because they change the scan target or break output parsing.
+
+See `buildExtraArgs` and `validateBuildToolArgs` in the [Gradle plugin](./gradle/) for an example.
+
 ## Design Principles
 
 1. **Single Responsibility**: Each plugin focuses only on its ecosystem
