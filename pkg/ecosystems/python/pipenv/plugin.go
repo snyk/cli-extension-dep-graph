@@ -274,17 +274,14 @@ func (p Plugin) getInstallReport(
 	options *ecosystems.SCAPluginOptions,
 ) (*pip.Report, error) {
 	includeDevDeps := options.Global.IncludeDev
-	// Without component metadata, path and file entries are resolved by name.
-	var packages []string
-	if options.Global.IncludeComponentMetadata {
-		var dropped []string
-		packages, dropped = pipfile.ToRequirements(includeDevDeps, pipfileDir)
-		for _, name := range dropped {
-			log.Info(ctx, "Leaving out a Pipfile entry whose local path is missing or not a Python project",
-				logger.Attr("package", name), logger.Attr("reason", "path missing or not a Python project"))
-		}
-	} else {
-		packages = pipfile.ToPackageNames(includeDevDeps)
+	// Local path and file entries are built from disk, never resolved by name
+	// from an index. Isolated builds copy only the Pipfile and its lock, so a
+	// local entry is missing there: it is left out rather than failing the
+	// project. Remote file URLs are fetched only with component metadata.
+	packages, dropped := pipfile.toRequirements(includeDevDeps, pipfileDir, options.Global.IncludeComponentMetadata)
+	for _, name := range dropped {
+		log.Info(ctx, "Leaving out a Pipfile entry whose local path is missing or not a Python project",
+			logger.Attr("package", name), logger.Attr("reason", "path missing or not a Python project"))
 	}
 	if len(packages) == 0 {
 		// Return empty report for empty Pipfile (creates depgraph with just root node)

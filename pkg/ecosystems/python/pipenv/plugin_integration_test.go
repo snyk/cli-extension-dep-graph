@@ -433,3 +433,44 @@ func TestPipenvPlugin_LocalPathWithDelimiters(t *testing.T) {
 	}
 	assert.Subset(t, pkgs, []string{"semipkg@0.1", "spacepkg@0.1", "pluspkg@0.1", "pctpkg@0.1"})
 }
+
+// Without component metadata, a Pipfile path entry is built from
+// disk rather than resolved by name from PyPI, where utils is an unrelated
+// package. A missing one (isolated builds) is left out and the project still
+// resolves.
+func TestPipenvPlugin_LocalPathEntryWithoutComponentMetadata(t *testing.T) {
+	for _, present := range []bool{true, false} {
+		t.Run(fmt.Sprintf("present=%v", present), func(t *testing.T) {
+			dir := t.TempDir()
+			if present {
+				require.NoError(t, os.MkdirAll(filepath.Join(dir, "utils", "utils"), 0o755))
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "utils", "utils", "__init__.py"), nil, 0o600))
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "utils", "setup.py"),
+					[]byte("from setuptools import setup\nsetup(name='utils', version='0.0.1', packages=['utils'])\n"), 0o600))
+			}
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "Pipfile"),
+				[]byte("[packages]\nutils = {path = \"./utils\", editable = true}\nsix = \"==1.16.0\"\n"), 0o600))
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "Pipfile.lock"),
+				[]byte(`{"_meta":{},"default":{"utils":{"editable":true,"path":"./utils"},"six":{"version":"==1.16.0"}},"develop":{}}`), 0o600))
+
+			ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+			defer cancel()
+			results, err := scatest.Run(ctx, Plugin{}, logger.Nop(), dir, ecosystems.NewPluginOptions())
+			require.NoError(t, err)
+			require.Len(t, results, 1)
+			require.NoError(t, results[0].Error)
+
+			var pkgs []string
+			for _, p := range results[0].DepGraph.Pkgs {
+				if p.ID != results[0].DepGraph.GetRootPkg().ID {
+					pkgs = append(pkgs, p.ID)
+				}
+			}
+			want := []string{"six@1.16.0"}
+			if present {
+				want = append(want, "utils@0.0.1")
+			}
+			assert.ElementsMatch(t, want, pkgs)
+		})
+	}
+}
