@@ -162,6 +162,9 @@ func runPipInstall(
 
 	output, err := executor.Execute(ctx, stdinData, "pip", args...)
 	if err != nil {
+		// Probe in the same directory pip ran in (DefaultExecutor.Dir), so
+		// version-manager shims that read .python-version from cwd match pip.
+		attachPythonVersion(err, workingDirOf(executor))
 		return nil, classifyPipError(ctx, log, err)
 	}
 
@@ -214,10 +217,42 @@ func (e *DefaultExecutor) Execute(ctx context.Context, stdin, name string, args 
 	return stdout.Bytes(), nil
 }
 
+// detectPythonVersion is a seam for tests. Empty dir means the process cwd.
+var detectPythonVersion = GetPythonVersionIn
+
+// workingDirOf returns DefaultExecutor.Dir when the executor is one; empty otherwise
+// (including mocks), matching "run in the process working directory".
+func workingDirOf(executor CommandExecutor) string {
+	if e, ok := executor.(*DefaultExecutor); ok {
+		return e.Dir
+	}
+	return ""
+}
+
+// attachPythonVersion records the interpreter version on a pip error. It is called only
+// when pip has failed, so successful runs pay no extra process spawn. dir must be the
+// same working directory pip used (see DefaultExecutor.Dir).
+func attachPythonVersion(err error, dir string) {
+	var pipErr *pipError
+	if !errors.As(err, &pipErr) || pipErr.pythonVersion != "" {
+		return
+	}
+	// Only interpreter-mismatch failures use the version, so skip the spawn otherwise.
+	if !strings.Contains(pipErr.stderr, "Requires-Python") && !strings.Contains(pipErr.stderr, "requires Python") {
+		return
+	}
+	if v, vErr := detectPythonVersion(dir); vErr == nil {
+		pipErr.pythonVersion = v
+	}
+}
+
 // pipError wraps an error with stderr output from pip.
 type pipError struct {
 	err    error
 	stderr string
+	// pythonVersion is the interpreter version found on PATH when the failure was
+	// reported (empty if unknown). It is only populated on the error path.
+	pythonVersion string
 }
 
 func (e *pipError) Error() string {
@@ -226,6 +261,80 @@ func (e *pipError) Error() string {
 
 func (e *pipError) Unwrap() error {
 	return e.err
+}
+
+// pinnedRequirementRE captures name==version from pip's "Could not find a version…"
+// line, stopping before whitespace or a PEP 508 marker (';').
+var pinnedRequirementRE = regexp.MustCompile(
+	`Could not find a version that satisfies the requirement ([^;\s]+)==([^;\s]+)`)
+
+// pinnedRequirement is an exact "name==version" pin that pip could not install because
+// that very version declares a Requires-Python the current interpreter does not satisfy.
+type pinnedRequirement struct {
+	name    string
+	version string
+	// requiresPython is the declared specifier (for example ">=3.11"), empty if not found.
+	requiresPython string
+}
+
+// findPinnedVersionRequiringDifferentPython returns the pinned requirement that pip rejected
+// because of its Requires-Python, or false when stderr does not show that exact situation.
+// Matching only the pin's version as a whole "X Requires-Python" token keeps unrelated
+// Ignored…Requires-Python noise from flipping a true package-not-found into a mismatch.
+func findPinnedVersionRequiringDifferentPython(stderr string) (pinnedRequirement, bool) {
+	const ignoredMarker = "Ignored the following versions that require a different python version"
+	if !strings.Contains(stderr, ignoredMarker) {
+		return pinnedRequirement{}, false
+	}
+	m := pinnedRequirementRE.FindStringSubmatch(stderr)
+	if m == nil {
+		return pinnedRequirement{}, false
+	}
+	version := m[2]
+	// Bound the version token so "1.0" does not match inside "11.0 Requires-Python".
+	ignored := regexp.MustCompile(`(?:^|[^0-9A-Za-z.+_-])` + regexp.QuoteMeta(version) + ` Requires-Python\s*([^;\n]*)`)
+	im := ignored.FindStringSubmatch(stderr)
+	if im == nil {
+		return pinnedRequirement{}, false
+	}
+	return pinnedRequirement{name: m[1], version: version, requiresPython: strings.TrimSpace(im[1])}, true
+}
+
+// pinnedRequirementIgnoredForPythonVersion reports whether pip's stderr shows that
+// the exact pin from "Could not find a version that satisfies the requirement name==X"
+// was listed among versions ignored for a different Python version.
+func pinnedRequirementIgnoredForPythonVersion(stderr string) bool {
+	_, ok := findPinnedVersionRequiringDifferentPython(stderr)
+	return ok
+}
+
+// unsupportedPythonVersionError builds the catalog error for an interpreter/Requires-Python
+// mismatch. This extension is used both by the Snyk CLI (which runs whatever python and pip are
+// first on PATH) and by SCM scans (where the Python version comes from the project's .snyk
+// file or the organization settings). The extension cannot tell which one it is running in,
+// so the message explains the fix for both.
+func unsupportedPythonVersionError(pipErr *pipError) error {
+	var headline string
+	pin, hasPin := findPinnedVersionRequiringDifferentPython(pipErr.stderr)
+	switch {
+	case hasPin && pin.requiresPython != "" && pipErr.pythonVersion != "":
+		headline = fmt.Sprintf("%s %s requires Python %s, but this scan used Python %s.",
+			pin.name, pin.version, pin.requiresPython, pipErr.pythonVersion)
+	case hasPin && pin.requiresPython != "":
+		headline = fmt.Sprintf("%s %s requires Python %s, which is different from the Python used for this scan.",
+			pin.name, pin.version, pin.requiresPython)
+	case pipErr.pythonVersion != "":
+		headline = fmt.Sprintf("A dependency in your requirements needs a different Python version than the one used for this scan (Python %s).",
+			pipErr.pythonVersion)
+	default:
+		headline = "A dependency in your requirements needs a different Python version than the one used for this scan."
+	}
+	msg := fmt.Sprintf("%s\n"+
+		"- Snyk CLI: put a compatible interpreter first on your PATH (for example an activated virtual environment) "+
+		"and make sure pip belongs to the same interpreter.\n"+
+		"- SCM integration: set the Python version in your project's .snyk file or in your organization's Python settings.",
+		headline)
+	return ecosystems.NewPipUnsupportedPythonVersionError(msg, snyk_errors.WithCause(errors.New(pipErr.stderr)))
 }
 
 // classifyPipError analyzes pip error output and returns appropriate error catalog error.
@@ -269,10 +378,7 @@ func classifyPipError(ctx context.Context, log logger.Logger, err error) error {
 	// case; matching on bare "Requires-Python" is too broad (older Pythons print
 	// Ignored…Requires-Python for unrelated packages even when the pin is missing).
 	if pinnedRequirementIgnoredForPythonVersion(stderr) {
-		return ecosystems.NewPipUnsupportedPythonVersionError(
-			fmt.Sprintf("Python version mismatch: %s", stderr),
-			snyk_errors.WithCause(errors.New(stderr)),
-		)
+		return unsupportedPythonVersionError(pipErr)
 	}
 
 	// Check for package not found errors
@@ -288,10 +394,7 @@ func classifyPipError(ctx context.Context, log logger.Logger, err error) error {
 	// Check for Python version mismatch
 	if strings.Contains(stderr, "requires Python") ||
 		strings.Contains(stderr, "Requires-Python") {
-		return ecosystems.NewPipUnsupportedPythonVersionError(
-			fmt.Sprintf("Python version mismatch: %s", stderr),
-			snyk_errors.WithCause(errors.New(stderr)),
-		)
+		return unsupportedPythonVersionError(pipErr)
 	}
 
 	// Check for conflicting requirements
@@ -322,32 +425,6 @@ func classifyPipError(ctx context.Context, log logger.Logger, err error) error {
 		fmt.Sprintf("Pip install failed: %s", stderr),
 		snyk_errors.WithCause(errors.New(stderr)),
 	)
-}
-
-// pinnedRequirementRE captures name==version from pip's "Could not find a version…"
-// line, stopping before whitespace or a PEP 508 marker (';').
-var pinnedRequirementRE = regexp.MustCompile(
-	`Could not find a version that satisfies the requirement ([^;\s]+)==([^;\s]+)`)
-
-// pinnedRequirementIgnoredForPythonVersion reports whether pip's stderr shows that
-// the exact pin from "Could not find a version that satisfies the requirement name==X"
-// was listed among versions ignored for a different Python version. Matching only the
-// pin's version (as a whole "X Requires-Python" token) keeps unrelated
-// Ignored…Requires-Python noise from flipping a true package-not-found into a
-// version-mismatch error.
-func pinnedRequirementIgnoredForPythonVersion(stderr string) bool {
-	const ignoredMarker = "Ignored the following versions that require a different python version"
-	if !strings.Contains(stderr, ignoredMarker) {
-		return false
-	}
-	m := pinnedRequirementRE.FindStringSubmatch(stderr)
-	if m == nil {
-		return false
-	}
-	version := m[2]
-	// Bound the version token so "1.0" does not match inside "11.0 Requires-Python".
-	ignoredVersionRE := regexp.MustCompile(`(?:^|[^0-9A-Za-z.+_-])` + regexp.QuoteMeta(version) + ` Requires-Python`)
-	return ignoredVersionRE.MatchString(stderr)
 }
 
 // extractFailedPackageName attempts to extract the package name from pip error output.
