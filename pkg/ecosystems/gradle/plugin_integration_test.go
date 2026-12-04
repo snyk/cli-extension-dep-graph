@@ -768,3 +768,45 @@ func substituteWildcards(v any, nameToVersion map[string]string) {
 		}
 	}
 }
+
+// TestPlugin_BuildToolArgs runs a build with configure-on-demand enabled,
+// under which the init script's task is not found unless the user opts out
+// with an argument after --.
+func TestPlugin_BuildToolArgs(t *testing.T) {
+	absFixture, err := filepath.Abs(filepath.Join(fixturesRoot, "configure-on-demand"))
+	require.NoError(t, err)
+
+	run := func(t *testing.T, buildToolArgs ...string) []ecosystems.SCAResult {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+
+		results, err := scatest.Run(ctx, NewGradlePlugin(), logger.Nop(), absFixture,
+			ecosystems.NewPluginOptions().WithBuildToolArgs(buildToolArgs))
+		require.NoError(t, err)
+		require.NotEmpty(t, results)
+		return results
+	}
+
+	t.Run("fails under configure-on-demand without pass-through", func(t *testing.T) {
+		results := run(t)
+
+		require.Len(t, results, 1)
+		require.Error(t, results[0].Error)
+		assert.Contains(t, results[0].Error.Error(), "snykDependencyGraph")
+	})
+
+	for name, args := range map[string][]string{
+		"passes with --no-configure-on-demand": {"--no-configure-on-demand"},
+		"marker survives -q":                   {"--no-configure-on-demand", "-q"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			results := run(t, args...)
+
+			for _, r := range results {
+				require.NoError(t, r.Error)
+				require.NotNil(t, r.DepGraph)
+			}
+		})
+	}
+}

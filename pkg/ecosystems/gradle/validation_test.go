@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems"
@@ -220,6 +221,37 @@ func TestValidateOptions(t *testing.T) {
 }
 
 // Integration test to ensure BuildDepGraphsFromDir fails fast with invalid options
+func TestValidateOptions_BuildToolArgs(t *testing.T) {
+	rejected := [][]string{
+		{"-p", "sub"}, {"-psub"}, {"-p=sub"}, {"--project-dir", "sub"}, {"--project-dir=sub"},
+		{"-b", "other.gradle"}, {"-bother.gradle"}, {"--build-file", "other.gradle"}, {"--build-file=other.gradle"},
+		{"-c", "other.settings"}, {"-cother.settings"}, {"--settings-file", "x"}, {"--settings-file=x"},
+		{"--console", "rich"}, {"--console=rich"},
+		{"-m"}, {"--dry-run"},
+	}
+	for _, args := range rejected {
+		t.Run("rejects "+strings.Join(args, " "), func(t *testing.T) {
+			options := ecosystems.NewPluginOptions().WithBuildToolArgs(append([]string{"-q"}, args...))
+
+			err := ValidateOptions(t.TempDir(), options)
+
+			require.ErrorIs(t, err, ErrUnsupportedBuildToolArg)
+			assert.Contains(t, err.Error(), args[0])
+		})
+	}
+
+	accepted := [][]string{
+		{"--daemon"}, {"-q"}, {"-Dscan.tag.snyk"}, {"-Pfoo=bar"}, {"--no-configure-on-demand"}, {"--offline"},
+	}
+	for _, args := range accepted {
+		t.Run("accepts "+strings.Join(args, " "), func(t *testing.T) {
+			options := ecosystems.NewPluginOptions().WithBuildToolArgs(args)
+
+			require.NoError(t, ValidateOptions(t.TempDir(), options))
+		})
+	}
+}
+
 func TestValidateOptions_Integration_BuildDepGraphsFromDir(t *testing.T) {
 	t.Run("BuildDepGraphsFromDir fails fast with invalid regex", func(t *testing.T) {
 		dir := t.TempDir()

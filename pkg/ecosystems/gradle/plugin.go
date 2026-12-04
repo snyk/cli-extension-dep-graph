@@ -500,7 +500,8 @@ func buildExtraArgs(projectDir string, options *ecosystems.SCAPluginOptions) []s
 		args = append(args, "-PsnykConfAttr="+configAttrs)
 	}
 
-	return args
+	// Last, so a user argument can override the resolver's (Gradle: last flag wins).
+	return append(args, options.Global.BuildToolArgs...)
 }
 
 // isBuildFile reports whether path refers to a Gradle build file.
