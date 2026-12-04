@@ -161,6 +161,8 @@ Arguments after `--` (`snyk test -- <args>`) are appended to the Gradle invocati
 
 Arguments that change what is scanned or break output parsing are rejected before Gradle runs: `-p`/`--project-dir`, `-b`/`--build-file`, `-c`/`--settings-file`, `--console` and `-m`/`--dry-run`, including their `--flag=value` and attached short forms. Task names in the arguments run in the same invocation.
 
+A legacy `--configuration X` (or `--configuration=X`) is not forwarded: as in `snyk-gradle-plugin`, it selects configurations matching `^X$` and overrides `--configuration-matching`.
+
 ## Integration Tests
 
 Real Gradle invocations are exercised by the integration suite under `pkg/ecosystems/gradle/plugin_integration_test.go`, gated behind the `integration,gradle` build tags. The fixtures live in `pkg/ecosystems/testdata/fixtures/gradle/`.
