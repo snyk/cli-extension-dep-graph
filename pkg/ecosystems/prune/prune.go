@@ -2,9 +2,9 @@
 // do before sending it, so graphs from the Go resolvers stay within the limits
 // the Snyk API was tuned for.
 //
-// It ports pruneGraph from snyk/cli (src/lib/prune.ts), which round-trips the
-// graph through @snyk/dep-graph's graphToDepTree with
-// deduplicateWithinTopLevelDeps and back through depTreeToGraph.
+// It ports snyk/cli's pruneGraph, which round-trips the graph through
+// @snyk/dep-graph's graphToDepTree with deduplicateWithinTopLevelDeps and
+// back through depTreeToGraph.
 package prune
 
 import (

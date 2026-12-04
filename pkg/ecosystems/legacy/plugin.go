@@ -29,8 +29,8 @@ type GraphMode int
 
 const (
 	// GraphModeEffectiveWithErrors (default) asks for --print-effective-graph-with-errors,
-	// or --print-graph when print-output-jsonl-with-errors is set. Transitional until
-	// `snyk test` prunes centrally for every resolver (SCAS-1061).
+	// or --print-graph when print-output-jsonl-with-errors is set. The legacy CLI
+	// prunes these graphs; native graphs are pruned to match (EffectiveGraphRequested).
 	GraphModeEffectiveWithErrors GraphMode = iota
 	// GraphModeCaller passes the caller's graph flags through unchanged.
 	GraphModeCaller
