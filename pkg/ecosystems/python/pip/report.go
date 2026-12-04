@@ -334,9 +334,11 @@ func classifyPipError(ctx context.Context, log logger.Logger, err error) error {
 // privateIndexAuthHint is appended to SNYK-OS-PYTHON-0004 when pip's package-not-found
 // output also shows that a private index rejected credentials or failed TLS verification.
 // There is no Python-specific private-index catalog error; Go/npm/NuGet credential codes
-// would mislead, so the code stays 0004 with this hint.
-const privateIndexAuthHint = "pip could not authenticate to a package index: " +
-	"check the index URL and credentials (pip.conf, PIP_INDEX_URL, netrc or your integration's registry credentials)."
+// would mislead, so the code stays 0004 with this hint. The wording covers both auth and
+// certificate/trust failures, which pip surfaces the same way.
+const privateIndexAuthHint = "pip could not reach a package index (authentication or TLS failure): " +
+	"check the index URL, credentials (pip.conf, PIP_INDEX_URL, netrc or your integration's registry credentials), " +
+	"and TLS/certificate trust (custom CA or CERTIFICATE_VERIFY_FAILED)."
 
 // looksLikePrivateIndexAuthFailure reports whether pip stderr shows an index authentication
 // or TLS failure. Patterns require pip's own phrasing (for example "401 Error"), not a bare
