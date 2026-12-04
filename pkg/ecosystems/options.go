@@ -41,6 +41,9 @@ type GlobalOptions struct {
 	// points share one validation rule.
 	DetectionDepth int
 	RawFlags       []string
+	// BuildToolArgs are the arguments after "--", for a plugin to forward to
+	// its build tool. Each plugin decides their placement and which to reject.
+	BuildToolArgs []string
 }
 
 // CommaSeparatedString is a custom type that parses comma-separated values.
@@ -191,6 +194,7 @@ func NewPluginOptionsFromRawFlags(rawFlags []string) (*SCAPluginOptions, error) 
 	}
 
 	args.RawFlags = rawFlags
+	_, args.BuildToolArgs = argparser.SplitDoubleDash(rawFlags)
 	args.CLIProjectIdentity = true
 
 	if args.DetectionDepthRaw != nil {
@@ -238,6 +242,11 @@ func (o *SCAPluginOptions) WithIncludeDev(includeDev bool) *SCAPluginOptions {
 
 func (o *SCAPluginOptions) WithRawFlags(rawflags string) *SCAPluginOptions {
 	o.Global.RawFlags = append(o.Global.RawFlags, rawflags)
+	return o
+}
+
+func (o *SCAPluginOptions) WithBuildToolArgs(args []string) *SCAPluginOptions {
+	o.Global.BuildToolArgs = append([]string(nil), args...)
 	return o
 }
 

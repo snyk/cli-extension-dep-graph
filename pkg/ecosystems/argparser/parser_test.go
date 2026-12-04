@@ -483,3 +483,43 @@ func TestParse_InvalidInput(t *testing.T) {
 		})
 	}
 }
+
+func TestParse_StopsAtDoubleDash(t *testing.T) {
+	opts := &TestOptions{}
+
+	err := Parse([]string{"--bool-flag", "--", "--string", "after", "-b"}, opts)
+
+	assert.NoError(t, err)
+	assert.True(t, opts.BoolFlag)
+	assert.Empty(t, opts.StringFlag)
+	assert.False(t, opts.ShortFlag)
+}
+
+func TestSplitDoubleDash(t *testing.T) {
+	tests := []struct {
+		name       string
+		rawFlags   []string
+		wantBefore []string
+		wantAfter  []string
+	}{
+		{name: "no double dash", rawFlags: []string{"--a", "b"}, wantBefore: []string{"--a", "b"}, wantAfter: nil},
+		{name: "trailing double dash", rawFlags: []string{"--a", "--"}, wantBefore: []string{"--a"}, wantAfter: []string{}},
+		{name: "leading double dash", rawFlags: []string{"--", "--a"}, wantBefore: []string{}, wantAfter: []string{"--a"}},
+		{
+			name:       "second double dash stays in the tail",
+			rawFlags:   []string{"--a", "--", "-q", "--", "x"},
+			wantBefore: []string{"--a"},
+			wantAfter:  []string{"-q", "--", "x"},
+		},
+		{name: "empty", rawFlags: nil, wantBefore: nil, wantAfter: nil},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			before, after := SplitDoubleDash(tt.rawFlags)
+
+			assert.Equal(t, tt.wantBefore, before)
+			assert.Equal(t, tt.wantAfter, after)
+		})
+	}
+}
