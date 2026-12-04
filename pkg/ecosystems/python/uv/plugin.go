@@ -183,7 +183,14 @@ func (p Plugin) buildResults(
 	metadata := extractMetadata(parsedSbom)
 	workspacePackages := extractWorkspacePackages(parsedSbom)
 
-	depGraphs, err := p.convertWithFallback(ctx, sbom, metadata, options.Global.ForceSingleGraph, log)
+	// The converter sends the export to the Snyk API; the labels below
+	// sanitize their own URLs, from the export as uv wrote it.
+	redacted, err := redactExportURLs(sbom)
+	if err != nil {
+		return 0, fmt.Errorf("failed to redact sbom URLs for %s: %w", lockFilePath, err)
+	}
+
+	depGraphs, err := p.convertWithFallback(ctx, redacted, metadata, options.Global.ForceSingleGraph, log)
 	if err != nil {
 		return 0, fmt.Errorf("failed to convert sbom to dep-graphs for %s: %w", lockFilePath, err)
 	}
