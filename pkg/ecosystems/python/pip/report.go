@@ -251,9 +251,10 @@ func (e *pipError) Unwrap() error {
 	return e.err
 }
 
-var pipUnsatisfiedPinRe = regexp.MustCompile(`Could not find a version that satisfies the requirement\s+([^\s=]+)==([^\s;,)]+)`)
-
-const pipIgnoredVersionsPrefix = "Ignored the following versions that require a different python version"
+// pinnedRequirementRE captures name==version from pip's "Could not find a version…"
+// line, stopping before whitespace or a PEP 508 marker (';').
+var pinnedRequirementRE = regexp.MustCompile(
+	`Could not find a version that satisfies the requirement ([^;\s]+)==([^;\s]+)`)
 
 // pinnedRequirement is an exact "name==version" pin that pip could not install because
 // that very version declares a Requires-Python the current interpreter does not satisfy.
@@ -266,23 +267,31 @@ type pinnedRequirement struct {
 
 // findPinnedVersionRequiringDifferentPython returns the pinned requirement that pip rejected
 // because of its Requires-Python, or false when stderr does not show that exact situation.
+// Matching only the pin's version as a whole "X Requires-Python" token keeps unrelated
+// Ignored…Requires-Python noise from flipping a true package-not-found into a mismatch.
 func findPinnedVersionRequiringDifferentPython(stderr string) (pinnedRequirement, bool) {
-	m := pipUnsatisfiedPinRe.FindStringSubmatch(stderr)
-	if m == nil || !strings.Contains(stderr, pipIgnoredVersionsPrefix) {
+	const ignoredMarker = "Ignored the following versions that require a different python version"
+	if !strings.Contains(stderr, ignoredMarker) {
 		return pinnedRequirement{}, false
 	}
-	ignored := regexp.MustCompile(`(^|[\s;:])` + regexp.QuoteMeta(m[2]) + `\s+Requires-Python\s*([^;\n]*)`)
+	m := pinnedRequirementRE.FindStringSubmatch(stderr)
+	if m == nil {
+		return pinnedRequirement{}, false
+	}
+	version := m[2]
+	// Bound the version token so "1.0" does not match inside "11.0 Requires-Python".
+	ignored := regexp.MustCompile(`(?:^|[^0-9A-Za-z.+_-])` + regexp.QuoteMeta(version) + ` Requires-Python\s*([^;\n]*)`)
 	im := ignored.FindStringSubmatch(stderr)
 	if im == nil {
 		return pinnedRequirement{}, false
 	}
-	return pinnedRequirement{name: m[1], version: m[2], requiresPython: strings.TrimSpace(im[2])}, true
+	return pinnedRequirement{name: m[1], version: version, requiresPython: strings.TrimSpace(im[1])}, true
 }
 
-// pinnedVersionRequiresDifferentPython reports whether pip could not install an exact
-// "name==version" pin because that very version declares a Requires-Python the current
-// interpreter does not satisfy.
-func pinnedVersionRequiresDifferentPython(stderr string) bool {
+// pinnedRequirementIgnoredForPythonVersion reports whether pip's stderr shows that
+// the exact pin from "Could not find a version that satisfies the requirement name==X"
+// was listed among versions ignored for a different Python version.
+func pinnedRequirementIgnoredForPythonVersion(stderr string) bool {
 	_, ok := findPinnedVersionRequiringDifferentPython(stderr)
 	return ok
 }
@@ -352,12 +361,11 @@ func classifyPipError(ctx context.Context, log logger.Logger, err error) error {
 		)
 	}
 
-	// When a pinned version cannot be installed because it needs a newer interpreter, pip
-	// prints both an "Ignored ... Requires-Python" line that names that exact version and
-	// "No matching distribution". The interpreter mismatch is the actionable cause, so it
-	// must win over package-not-found. A bare "Requires-Python" is not enough: pip also
-	// prints that line for unrelated packages, even when the requested one does not exist.
-	if pinnedVersionRequiresDifferentPython(stderr) {
+	// Prefer Python version mismatch over package-not-found when pip ignored the
+	// exact requested pin for Requires-Python. pip emits both messages for that
+	// case; matching on bare "Requires-Python" is too broad (older Pythons print
+	// Ignored…Requires-Python for unrelated packages even when the pin is missing).
+	if pinnedRequirementIgnoredForPythonVersion(stderr) {
 		return unsupportedPythonVersionError(pipErr)
 	}
 
