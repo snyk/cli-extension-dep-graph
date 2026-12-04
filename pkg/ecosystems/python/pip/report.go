@@ -162,7 +162,9 @@ func runPipInstall(
 
 	output, err := executor.Execute(ctx, stdinData, "pip", args...)
 	if err != nil {
-		attachPythonVersion(err)
+		// Probe in the same directory pip ran in (DefaultExecutor.Dir), so
+		// version-manager shims that read .python-version from cwd match pip.
+		attachPythonVersion(err, workingDirOf(executor))
 		return nil, classifyPipError(ctx, log, err)
 	}
 
@@ -215,12 +217,22 @@ func (e *DefaultExecutor) Execute(ctx context.Context, stdin, name string, args 
 	return stdout.Bytes(), nil
 }
 
-// detectPythonVersion is a seam for tests.
-var detectPythonVersion = GetPythonVersion
+// detectPythonVersion is a seam for tests. Empty dir means the process cwd.
+var detectPythonVersion = GetPythonVersionIn
+
+// workingDirOf returns DefaultExecutor.Dir when the executor is one; empty otherwise
+// (including mocks), matching "run in the process working directory".
+func workingDirOf(executor CommandExecutor) string {
+	if e, ok := executor.(*DefaultExecutor); ok {
+		return e.Dir
+	}
+	return ""
+}
 
 // attachPythonVersion records the interpreter version on a pip error. It is called only
-// when pip has failed, so successful runs pay no extra process spawn.
-func attachPythonVersion(err error) {
+// when pip has failed, so successful runs pay no extra process spawn. dir must be the
+// same working directory pip used (see DefaultExecutor.Dir).
+func attachPythonVersion(err error, dir string) {
 	var pipErr *pipError
 	if !errors.As(err, &pipErr) || pipErr.pythonVersion != "" {
 		return
@@ -229,7 +241,7 @@ func attachPythonVersion(err error) {
 	if !strings.Contains(pipErr.stderr, "Requires-Python") && !strings.Contains(pipErr.stderr, "requires Python") {
 		return
 	}
-	if v, vErr := detectPythonVersion(); vErr == nil {
+	if v, vErr := detectPythonVersion(dir); vErr == nil {
 		pipErr.pythonVersion = v
 	}
 }

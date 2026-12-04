@@ -308,7 +308,7 @@ func TestClassifyPipError_UnsupportedPythonVersionGenericRequiresPython(t *testi
 
 func TestRunPipInstall_AttachesPythonVersionToPipError(t *testing.T) {
 	orig := detectPythonVersion
-	detectPythonVersion = func() (string, error) { return "3.9.18", nil }
+	detectPythonVersion = func(string) (string, error) { return "3.9.18", nil }
 	t.Cleanup(func() { detectPythonVersion = orig })
 
 	executor := &MockExecutor{Err: &pipError{err: fmt.Errorf("exit status 1"), stderr: pinnedNeedsNewerPythonStderr}}
@@ -319,9 +319,31 @@ func TestRunPipInstall_AttachesPythonVersionToPipError(t *testing.T) {
 	assert.Contains(t, catalogErr.Detail, "Python 3.9.18")
 }
 
+func TestAttachPythonVersion_ProbesInProvidedDir(t *testing.T) {
+	const workDir = "/scan/nested"
+	orig := detectPythonVersion
+	var gotDir string
+	detectPythonVersion = func(dir string) (string, error) {
+		gotDir = dir
+		return "3.9.18", nil
+	}
+	t.Cleanup(func() { detectPythonVersion = orig })
+
+	pipErr := &pipError{err: fmt.Errorf("exit status 1"), stderr: pinnedNeedsNewerPythonStderr}
+	attachPythonVersion(pipErr, workDir)
+
+	assert.Equal(t, workDir, gotDir)
+	assert.Equal(t, "3.9.18", pipErr.pythonVersion)
+}
+
+func TestWorkingDirOf_DefaultExecutor(t *testing.T) {
+	assert.Equal(t, "/scan/nested", workingDirOf(&DefaultExecutor{Dir: "/scan/nested"}))
+	assert.Equal(t, "", workingDirOf(&MockExecutor{}))
+}
+
 func TestRunPipInstall_DoesNotDetectPythonForOtherErrors(t *testing.T) {
 	orig := detectPythonVersion
-	detectPythonVersion = func() (string, error) { t.Fatal("should not be called"); return "", nil }
+	detectPythonVersion = func(string) (string, error) { t.Fatal("should not be called"); return "", nil }
 	t.Cleanup(func() { detectPythonVersion = orig })
 
 	executor := &MockExecutor{Err: &pipError{err: fmt.Errorf("exit status 1"), stderr: "ERROR: No matching distribution found for nope==1"}}
