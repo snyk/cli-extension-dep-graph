@@ -1,6 +1,7 @@
 package gradle
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +10,10 @@ import (
 
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems"
 )
+
+// ErrUnsupportedBuildToolArg is returned for an argument after "--" that would
+// change what Gradle scans or break the resolver's output parsing.
+var ErrUnsupportedBuildToolArg = errors.New("unsupported Gradle argument after --")
 
 // ValidateOptions validates the provided options and returns an error if any are invalid.
 // This should be called early in the process to fail fast on configuration errors.
@@ -39,9 +44,48 @@ func ValidateOptions(dir string, options *ecosystems.SCAPluginOptions) error {
 		}
 	}
 
+	if err := validateBuildToolArgs(options.Global.BuildToolArgs); err != nil {
+		return err
+	}
+
 	// Add validation for other options as needed in the future
 
 	return nil
+}
+
+var (
+	// Short flags that take a value also match attached forms such as -psub.
+	deniedShortValueFlags = []string{"-p", "-b", "-c"}
+	deniedShortFlags      = []string{"-m"}
+	deniedLongFlags       = []string{"--project-dir", "--build-file", "--settings-file", "--console", "--dry-run"}
+)
+
+func validateBuildToolArgs(args []string) error {
+	for _, arg := range args {
+		if isDeniedBuildToolArg(arg) {
+			return fmt.Errorf("%w: %s", ErrUnsupportedBuildToolArg, arg)
+		}
+	}
+	return nil
+}
+
+func isDeniedBuildToolArg(arg string) bool {
+	for _, flag := range deniedLongFlags {
+		if arg == flag || strings.HasPrefix(arg, flag+"=") {
+			return true
+		}
+	}
+	for _, flag := range deniedShortValueFlags {
+		if strings.HasPrefix(arg, flag) {
+			return true
+		}
+	}
+	for _, flag := range deniedShortFlags {
+		if arg == flag {
+			return true
+		}
+	}
+	return false
 }
 
 // validateInitScript validates an init script path (absolute or relative).

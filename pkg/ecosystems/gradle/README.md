@@ -155,6 +155,12 @@ Parallel project execution is safe because each `snykDependencyGraphProject` tas
 
 `GRADLE_OPTS` configuration is left for invoking system to handle, following standard Gradle conventions rather than prescriptive memory tuning.
 
+### Arguments after `--`
+
+Arguments after `--` (`snyk test -- <args>`) are appended to the Gradle invocation after the resolver's own arguments, in order. Use them for build-specific properties and opt-outs, e.g. `-Dscan.tag.snyk` or `--no-configure-on-demand` (the init script's task is not found under configure-on-demand).
+
+Arguments that change what is scanned or break output parsing are rejected before Gradle runs: `-p`/`--project-dir`, `-b`/`--build-file`, `-c`/`--settings-file`, `--console` and `-m`/`--dry-run`, including their `--flag=value` and attached short forms. Task names in the arguments run in the same invocation.
+
 ## Integration Tests
 
 Real Gradle invocations are exercised by the integration suite under `pkg/ecosystems/gradle/plugin_integration_test.go`, gated behind the `integration,gradle` build tags. The fixtures live in `pkg/ecosystems/testdata/fixtures/gradle/`.
