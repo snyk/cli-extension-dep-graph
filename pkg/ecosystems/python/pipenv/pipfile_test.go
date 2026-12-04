@@ -337,6 +337,8 @@ func TestPipfile_ToRequirements(t *testing.T) {
 			"absolute": map[string]interface{}{"path": filepath.Join(dir, "abs")},
 			"wheel":    map[string]interface{}{"file": "wheels/w-1.0-py3-none-any.whl"},
 			"remote":   map[string]interface{}{"file": "https://files.example/remote-1.0.tar.gz"},
+			"fileurl":  map[string]interface{}{"file": wantFileURL(filepath.Join(dir, "wheels", "w-1.0-py3-none-any.whl"))},
+			"goneurl":  map[string]interface{}{"file": wantFileURL(filepath.Join(dir, "gone-1.0.tar.gz"))},
 			"extra":    map[string]interface{}{"path": "extra", "extras": []interface{}{"cli"}},
 			"flask":    map[string]interface{}{"version": ">=2", "extras": []interface{}{"async"}},
 			"elsewhere": map[string]interface{}{
@@ -347,8 +349,8 @@ func TestPipfile_ToRequirements(t *testing.T) {
 	}
 
 	got, dropped := pipfile.ToRequirements(false, dir)
-	assert.ElementsMatch(t, []string{"missing", "gonefile", "bare"}, dropped,
-		"a path with no project and a file that does not exist are left out")
+	assert.ElementsMatch(t, []string{"missing", "gonefile", "goneurl", "bare"}, dropped,
+		"a path with no project and a file that does not exist, as a path or a file URL, are left out")
 	assert.ElementsMatch(t, []string{
 		// Characters PEP 508 or URL parsing would misread are percent-encoded:
 		// ";" would start a marker, " " end the URL.
@@ -358,6 +360,7 @@ func TestPipfile_ToRequirements(t *testing.T) {
 		"absolute @ " + wantFileURL(filepath.Join(dir, "abs")),
 		"wheel @ " + wantFileURL(filepath.Join(dir, "wheels", "w-1.0-py3-none-any.whl")),
 		"remote @ https://files.example/remote-1.0.tar.gz",
+		"fileurl @ " + wantFileURL(filepath.Join(dir, "wheels", "w-1.0-py3-none-any.whl")),
 		"extra[cli] @ " + wantFileURL(filepath.Join(dir, "extra")),
 		"flask[async]",
 	}, got)
@@ -369,8 +372,7 @@ func TestPipfile_ToRequirements(t *testing.T) {
 // wantFileURL is the RFC 8089 form pip accepts in a direct reference.
 func wantFileURL(path string) string { return "file://" + path }
 
-// Without the component-metadata flag, a file entry resolves by name with its
-// extras.
+// ToPackageNames keeps a file entry's extras on its name.
 func TestPipfile_ToPackageNames_FileEntryKeepsExtras(t *testing.T) {
 	p := &Pipfile{Packages: map[string]interface{}{
 		"pkg": map[string]interface{}{"file": "https://files.example/pkg-1.0.tar.gz", "extras": []interface{}{"cli"}},

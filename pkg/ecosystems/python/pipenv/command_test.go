@@ -182,10 +182,9 @@ func TestPlugin_WorkingDirectory(t *testing.T) {
 }
 
 // A Pipfile path entry names a local project. Resolved by name, it installs
-// an unrelated index package of the same name, with its hash. With component
-// metadata requested, a present path is resolved from disk and a missing one
-// (isolated builds copy only the Pipfile and its lock) is left out. Without
-// the flag the old by-name resolution is kept; fixing it there is separate.
+// an unrelated index package of the same name, with its hash. With or without
+// component metadata, a present path is resolved from disk and a missing one
+// (isolated builds copy only the Pipfile and its lock) is left out.
 func TestPlugin_LocalPathEntries(t *testing.T) {
 	bareUtils := regexp.MustCompile(` utils( [^@]|$)`)
 	for _, tt := range []struct {
@@ -193,8 +192,8 @@ func TestPlugin_LocalPathEntries(t *testing.T) {
 		flag, present      bool
 		wantDirect, wantBy bool
 	}{
-		{name: "flag off, path missing: resolved by name", wantBy: true},
-		{name: "flag off, path present: resolved by name", present: true, wantBy: true},
+		{name: "flag off, path present: resolved from disk", present: true, wantDirect: true},
+		{name: "flag off, path missing: left out, project still resolves"},
 		{name: "flag on, path present: resolved from disk", flag: true, present: true, wantDirect: true},
 		{name: "flag on, path missing: left out, project still resolves", flag: true},
 	} {
@@ -227,6 +226,42 @@ func TestPlugin_LocalPathEntries(t *testing.T) {
 			assert.Equal(t, tt.wantBy, bareUtils.MatchString(pipCall), pipCall)
 			assert.Contains(t, pipCall, " six")
 		})
+	}
+}
+
+// Isolated builds write only the Pipfile and its lock, so no local entry
+// exists there. Each is left out rather than resolved by name or failing the
+// project, which pip would otherwise fail with no retry. A remote file URL
+// keeps resolving by name: the sandbox may not reach it, or it may name a
+// wheel for another platform, and pip would fail the project on either.
+func TestPlugin_LocalEntriesMissingInIsolatedBuild(t *testing.T) {
+	dir := t.TempDir()
+	pipfile := "[packages]\n" +
+		"flask = {path = \".\", editable = true, extras = [\"async\"]}\n" +
+		"utils = {path = \"./utils\", editable = true}\n" +
+		"wheel = {file = \"./dist/wheel-1.0-py3-none-any.whl\"}\n" +
+		"urlwheel = {file = \"file://" + filepath.ToSlash(filepath.Join(dir, "gone-1.0.tar.gz")) + "\"}\n" +
+		"remote = {file = \"https://files.example/remote-1.0.tar.gz\"}\n" +
+		"six = \"==1.16.0\"\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "Pipfile"), []byte(pipfile), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "Pipfile.lock"), []byte(
+		`{"_meta":{},"default":{"flask":{"editable":true,"path":"."},"six":{"version":"==1.16.0"}},"develop":{}}`), 0o600))
+	argsLog := fakePython(t, "six@1.16.0")
+
+	results, err := scatest.Run(t.Context(), Plugin{}, logger.Nop(), dir,
+		ecosystems.NewPluginOptions().WithTargetFile("Pipfile").WithProjectName("root"))
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	require.NoError(t, results[0].Error)
+
+	b, err := os.ReadFile(argsLog)
+	require.NoError(t, err)
+	pipCall := strings.Split(strings.TrimSpace(string(b)), "\n")[1]
+	assert.Contains(t, pipCall, " six")
+	assert.Contains(t, pipCall, " remote ")
+	assert.NotContains(t, pipCall, "remote @")
+	for _, name := range []string{"flask", "utils", "wheel", "urlwheel"} {
+		assert.NotContains(t, pipCall, " "+name, "missing local entry %s must not reach pip", name)
 	}
 }
 
