@@ -532,3 +532,25 @@ func TestWithIncludeComponentMetadata(t *testing.T) {
 	assert.True(t, NewPluginOptions().WithIncludeComponentMetadata(true).Global.IncludeComponentMetadata)
 	assert.False(t, NewPluginOptions().WithIncludeComponentMetadata(false).Global.IncludeComponentMetadata)
 }
+
+func TestNewPluginOptionsFromRawFlags_PruneRepeatedSubdependencies(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		args []string
+		want bool
+	}{
+		{name: "absent", args: []string{"test"}},
+		{name: "short", args: []string{"test", "-p"}, want: true},
+		{name: "long", args: []string{"test", "--prune-repeated-subdependencies"}, want: true},
+		{name: "any value is truthy, as in snyk/cli", args: []string{"test", "--prune-repeated-subdependencies=false"}, want: true},
+		{name: "non-boolean value is no error", args: []string{"test", "--prune-repeated-subdependencies=yes"}, want: true},
+		{name: "after -- it belongs to the build tool", args: []string{"test", "--file=build.gradle", "--", "-p", "sub"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			opts, err := NewPluginOptionsFromRawFlags(tt.args)
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, opts.Global.PruneRepeatedSubdependencies)
+		})
+	}
+}

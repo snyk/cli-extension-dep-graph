@@ -252,3 +252,29 @@ func TestEffectiveGraph_matchesLegacyDepGraph(t *testing.T) {
 		})
 	}
 }
+
+func TestEffectiveGraph_avoidsNodeIDCollisions(t *testing.T) {
+	// b@1 has two distinct nodes (b@1|1, b@1|2); a package versioned "1|2"
+	// would otherwise also be named b@1|2.
+	b, err := depgraph.NewBuilder(&depgraph.PkgManager{Name: "npm"}, &depgraph.PkgInfo{Name: "app", Version: "1.0.0"})
+	require.NoError(t, err)
+	b.AddNode("odd", &depgraph.PkgInfo{Name: "b", Version: "1|2"})
+	b.AddNode("b1", &depgraph.PkgInfo{Name: "b", Version: "1"})
+	b.AddNode("b1-dev", &depgraph.PkgInfo{Name: "b", Version: "1"}).Info = &depgraph.NodeInfo{Labels: map[string]string{"scope": "dev"}}
+	b.AddNode("x", &depgraph.PkgInfo{Name: "x", Version: "1"})
+	for _, e := range []edge{{"root-node", "x"}, {"x", "odd"}, {"x", "b1"}, {"x", "b1-dev"}} {
+		require.NoError(t, b.ConnectNodes(e.from, e.to))
+	}
+	g := b.Build()
+
+	got, err := EffectiveGraph(g, true)
+
+	require.NoError(t, err)
+	seen := map[string]bool{}
+	for _, n := range got.Graph.Nodes {
+		assert.False(t, seen[n.NodeID], "duplicate node %s", n.NodeID)
+		seen[n.NodeID] = true
+	}
+	assert.Len(t, got.Graph.Nodes, 5)
+	assert.Equal(t, []string{"x", "x>b", "x>b", "x>b[scope=dev]"}, paths(got))
+}

@@ -311,6 +311,7 @@ func (d *deduper) build(root *depgraph.Node, topLevel []int) (*depgraph.DepGraph
 		perBase[n.pkg.Name+"@"+n.pkg.Version]++
 	}
 	seq := make(map[string]int)
+	used := map[string]bool{rootID: true}
 	for _, n := range d.nodes {
 		base := n.pkg.Name + "@" + n.pkg.Version
 		n.nodeID = base
@@ -318,6 +319,13 @@ func (d *deduper) build(root *depgraph.Node, topLevel []int) (*depgraph.DepGraph
 			seq[base]++
 			n.nodeID = base + "|" + strconv.Itoa(seq[base])
 		}
+		// A version containing "|" can produce another package's ID; the
+		// builder would then merge the two nodes.
+		for used[n.nodeID] {
+			seq[base]++
+			n.nodeID = base + "|" + strconv.Itoa(seq[base])
+		}
+		used[n.nodeID] = true
 		pkg := n.pkg
 		b.AddNode(n.nodeID, &pkg, depgraph.WithNodeInfo(n.info))
 	}
