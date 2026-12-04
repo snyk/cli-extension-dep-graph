@@ -50,6 +50,7 @@ Ecosystem-specific rules (bazel, bun, .NET, …) live in the plugin's own `pkg/e
 | `pkg/depgraph` | Core dep-graph workflow: SBOM resolution orchestration, workflow registration, error types, output parsers |
 | `pkg/ecosystems` | Per-language SCA plugins implementing `SCAPlugin`, plus the orchestrator, discovery, and argparser |
 | `pkg/ecosystems/orchestrator` | `PluginRegistry`: registers plugins with dependency ordering and feature-flag gating |
+| `pkg/ecosystems/prune` | Prunes dep graphs as legacy `snyk test` does (threshold and `-p`), checked against `@snyk/dep-graph` |
 | `pkg/ecosystems/discovery` | Manifest/lockfile discovery utilities (functional-options, `WalkDir`) |
 | `pkg/conversion` | Dep-graph conversion helpers |
 | `pkg/identity` | Project descriptor / identity types |

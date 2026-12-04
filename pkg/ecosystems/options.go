@@ -35,6 +35,10 @@ type GlobalOptions struct {
 	IncludeProvenance             bool                 `arg:"--include-provenance"`
 	IncludeComponentMetadata      bool                 `arg:"--include-component-metadata"` // Hash and distribution URL labels; see componentmetadata.
 	WorkspacePackage              *string              `arg:"--workspace-package"`
+	// PruneRepeatedSubdependencies is the CLI's -p. The orchestrator prunes the
+	// graphs it returns for `snyk test` with it; plugins don't read it. Parsed
+	// by parsePruneFlag rather than by the argparser, to match snyk/cli.
+	PruneRepeatedSubdependencies bool
 	// DetectionDepth caps how deep --all-projects discovery walks, counted in
 	// path segments below the scanned root. 0 means unlimited. Parsed by
 	// ParseDetectionDepth rather than by the argparser so that both entry
@@ -163,6 +167,23 @@ type DotnetOptions struct {
 	CLIProjectIdentity bool
 }
 
+// parsePruneFlag reads -p as snyk/cli does: arguments after `--` belong to the
+// build tool (Gradle's own -p among them), and any value is truthy, so
+// --prune-repeated-subdependencies=false still prunes and a non-boolean
+// value is no error.
+func parsePruneFlag(rawFlags []string) bool {
+	for _, arg := range rawFlags {
+		if arg == "--" {
+			return false
+		}
+		name, _, _ := strings.Cut(arg, "=")
+		if name == "-p" || name == "--prune-repeated-subdependencies" {
+			return true
+		}
+	}
+	return false
+}
+
 func NewPluginOptions() *SCAPluginOptions {
 	return &SCAPluginOptions{
 		Python: PythonOptions{},
@@ -192,6 +213,7 @@ func NewPluginOptionsFromRawFlags(rawFlags []string) (*SCAPluginOptions, error) 
 
 	args.RawFlags = rawFlags
 	args.CLIProjectIdentity = true
+	args.PruneRepeatedSubdependencies = parsePruneFlag(rawFlags)
 
 	if args.DetectionDepthRaw != nil {
 		depth, err := ParseDetectionDepth(*args.DetectionDepthRaw)
@@ -281,6 +303,13 @@ func (o *SCAPluginOptions) WithProjectName(projectName string) *SCAPluginOptions
 // values <= 0 leave the walk unlimited.
 func (o *SCAPluginOptions) WithDetectionDepth(depth int) *SCAPluginOptions {
 	o.Global.DetectionDepth = depth
+	return o
+}
+
+// WithPruneRepeatedSubdependencies mirrors the CLI's -p: graphs returned as
+// effective graphs are pruned even below the legacy path threshold.
+func (o *SCAPluginOptions) WithPruneRepeatedSubdependencies(prune bool) *SCAPluginOptions {
+	o.Global.PruneRepeatedSubdependencies = prune
 	return o
 }
 

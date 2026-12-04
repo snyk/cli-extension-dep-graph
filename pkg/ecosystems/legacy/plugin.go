@@ -29,12 +29,27 @@ type GraphMode int
 
 const (
 	// GraphModeEffectiveWithErrors (default) asks for --print-effective-graph-with-errors,
-	// or --print-graph when print-output-jsonl-with-errors is set. Transitional until
-	// `snyk test` prunes centrally for every resolver (SCAS-1061).
+	// or --print-graph when print-output-jsonl-with-errors is set. The legacy CLI
+	// prunes these graphs; native graphs are pruned to match (EffectiveGraphRequested).
 	GraphModeEffectiveWithErrors GraphMode = iota
 	// GraphModeCaller passes the caller's graph flags through unchanged.
 	GraphModeCaller
 )
+
+// EffectiveGraphRequested reports whether the legacy CLI, invoked in mode with
+// cfg, returns an effective graph: one it prunes above the path threshold or
+// with -p. It mirrors buildLegacyConfig and ChooseGraphArgument, and the
+// legacy CLI skipping pruning under --print-output-jsonl-with-errors, so
+// native graphs can be returned in the same graph mode.
+func EffectiveGraphRequested(cfg configuration.Configuration, mode GraphMode) bool {
+	if cfg.GetBool(workflow.FlagPrintOutputJsonlWithErrors) {
+		return false
+	}
+	if mode == GraphModeEffectiveWithErrors {
+		return true
+	}
+	return cfg.GetBool(workflow.FlagPrintEffectiveGraph) || cfg.GetBool(workflow.FlagPrintEffectiveGraphWithErrors)
+}
 
 type Resolver struct {
 	ictx      gafworkflow.InvocationContext
