@@ -40,7 +40,14 @@ type GlobalOptions struct {
 	// ParseDetectionDepth rather than by the argparser so that both entry
 	// points share one validation rule.
 	DetectionDepth int
-	RawFlags       []string
+	// RawFlags is the command line NewPluginOptionsFromRawFlags was given,
+	// unsplit: it includes "--" and the BuildToolArgs after it, so do not parse
+	// it for Snyk flags. The CLI's own sbom_resolution path does not set it.
+	RawFlags []string
+	// BuildToolArgs are the arguments after the first "--" on the command line.
+	// A plugin that forwards them to its build tool decides where they go and
+	// which ones to reject.
+	BuildToolArgs []string
 }
 
 // CommaSeparatedString is a custom type that parses comma-separated values.
@@ -186,11 +193,13 @@ func NewPluginOptionsFromRawFlags(rawFlags []string) (*SCAPluginOptions, error) 
 		DetectionDepthRaw *string `arg:"--detection-depth"`
 	}
 
-	if err := argparser.Parse(rawFlags, &args); err != nil {
+	snykFlags, buildToolArgs := argparser.SplitDoubleDash(rawFlags)
+	if err := argparser.Parse(snykFlags, &args); err != nil {
 		return nil, fmt.Errorf("failed to parse raw flags: %w", err)
 	}
 
 	args.RawFlags = rawFlags
+	args.BuildToolArgs = buildToolArgs
 	args.CLIProjectIdentity = true
 
 	if args.DetectionDepthRaw != nil {
@@ -238,6 +247,11 @@ func (o *SCAPluginOptions) WithIncludeDev(includeDev bool) *SCAPluginOptions {
 
 func (o *SCAPluginOptions) WithRawFlags(rawflags string) *SCAPluginOptions {
 	o.Global.RawFlags = append(o.Global.RawFlags, rawflags)
+	return o
+}
+
+func (o *SCAPluginOptions) WithBuildToolArgs(args []string) *SCAPluginOptions {
+	o.Global.BuildToolArgs = append([]string(nil), args...)
 	return o
 }
 
