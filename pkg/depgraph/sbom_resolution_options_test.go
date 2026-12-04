@@ -135,3 +135,33 @@ func Test_buildPluginOptions_configuredScope(t *testing.T) {
 		})
 	}
 }
+
+func Test_buildPluginOptions_buildToolArgs(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		newGradle  bool
+		raw        []string
+		want       []string
+		wantGradle ecosystems.GradleOptions
+	}{
+		{name: "no double dash", newGradle: true, raw: []string{"test"}},
+		{
+			name: "tail forwarded and not parsed as Snyk flags", newGradle: true,
+			raw:  []string{"test", "--gradle-skip-wrapper", "--", "--init-script", "x.gradle", "-q"},
+			want: []string{"--init-script", "x.gradle", "-q"}, wantGradle: ecosystems.GradleOptions{SkipWrapper: true},
+		},
+		{name: "filled without the new Gradle resolver", raw: []string{"test", "--", "-q"}, want: []string{"-q"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := configuration.New()
+			cfg.Set(orchestrator.FlagNewGradleResolver.Key, tt.newGradle)
+			cfg.Set(configuration.RAW_CMD_ARGS, tt.raw)
+
+			opts, err := buildPluginOptions(cfg)
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, opts.Global.BuildToolArgs)
+			assert.Equal(t, tt.wantGradle, opts.Gradle)
+		})
+	}
+}

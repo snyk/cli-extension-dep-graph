@@ -248,6 +248,8 @@ func buildPluginOptions(config configuration.Configuration) (*ecosystems.SCAPlug
 	}
 
 	raw := config.GetStringSlice(configuration.RAW_CMD_ARGS)
+	_, buildToolArgs := argparser.SplitDoubleDash(raw)
+	opts = opts.WithBuildToolArgs(buildToolArgs)
 	if config.GetBool(orchestrator.FlagNewGradleResolver.Key) {
 		var args struct {
 			ecosystems.GradleOptions

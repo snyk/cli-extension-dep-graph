@@ -54,8 +54,21 @@ import (
 
 const errRequiresValue = "%s requires a value"
 
+const doubleDash = "--"
+
+// SplitDoubleDash splits rawFlags at the first "--". The tail is nil when there
+// is no "--"; any later "--" stays in it.
+func SplitDoubleDash(rawFlags []string) (before, after []string) {
+	for i, flag := range rawFlags {
+		if flag == doubleDash {
+			return rawFlags[:i:i], append([]string{}, rawFlags[i+1:]...)
+		}
+	}
+	return rawFlags, nil
+}
+
 // Parse parses command line flags into a struct using arg tags.
-// Unknown flags are silently ignored.
+// Unknown flags are silently ignored, and parsing stops at the first "--".
 func Parse(rawFlags []string, dest interface{}) error { //nolint:gocyclo // Complexity is acceptable for a parser function
 	v := reflect.ValueOf(dest)
 	if v.Kind() != reflect.Ptr || v.Elem().Kind() != reflect.Struct {
@@ -63,6 +76,7 @@ func Parse(rawFlags []string, dest interface{}) error { //nolint:gocyclo // Comp
 	}
 
 	v = v.Elem()
+	rawFlags, _ = SplitDoubleDash(rawFlags)
 
 	// Build a map of flag names to field info
 	flagMap := make(map[string]fieldInfo)
