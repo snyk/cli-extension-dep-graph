@@ -174,6 +174,14 @@ The arguments come after the resolver's own, so they win where both set the same
 - A task option such as `--tests` binds to the resolver's task, and Gradle fails with `Unknown command-line option`.
 - Gradle runs in each project's directory, so a relative path resolves against that directory (each discovered build with `--all-projects`), not the directory `snyk` was run from.
 
+A legacy `--configuration X` (or `--configuration=X`) is not forwarded. As in `snyk-gradle-plugin`:
+
+- It selects configurations matching `^X$` and overrides `--configuration-matching`.
+- `X` is a regex and is not escaped, so `a|b` becomes `^a|b$`, which matches more than `a` or `b`. Unlike legacy, which matched with Java regex, it is Go's RE2 syntax, as for `--configuration-matching`, so lookarounds and backreferences are rejected.
+- It is taken out wherever it appears in the arguments, including after a task name where it would be that task's option.
+
+A missing, empty or invalid `X` is an error, for every occurrence and not only the last.
+
 ## Integration Tests
 
 Real Gradle invocations are exercised by the integration suite under `pkg/ecosystems/gradle/plugin_integration_test.go`, gated behind the `integration,gradle` build tags. The fixtures live in `pkg/ecosystems/testdata/fixtures/gradle/`.
