@@ -526,3 +526,31 @@ type exitCodeError struct {
 
 func (e exitCodeError) Error() string { return fmt.Sprintf("exit %d", e.code) }
 func (e exitCodeError) ExitCode() int { return e.code }
+
+func TestEffectiveGraphRequested(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		mode  legacy.GraphMode
+		flags []string
+		want  bool
+	}{
+		{name: "default mode", mode: legacy.GraphModeEffectiveWithErrors, want: true},
+		{name: "default mode, jsonl with errors", mode: legacy.GraphModeEffectiveWithErrors, flags: []string{workflow.FlagPrintOutputJsonlWithErrors}},
+		{name: "caller mode, raw graph", mode: legacy.GraphModeCaller},
+		{name: "caller mode, effective graph", mode: legacy.GraphModeCaller, flags: []string{workflow.FlagPrintEffectiveGraph}, want: true},
+		{name: "caller mode, effective graph with errors", mode: legacy.GraphModeCaller, flags: []string{workflow.FlagPrintEffectiveGraphWithErrors}, want: true},
+		{
+			name: "caller mode, effective graph with errors and jsonl with errors", mode: legacy.GraphModeCaller,
+			flags: []string{workflow.FlagPrintEffectiveGraphWithErrors, workflow.FlagPrintOutputJsonlWithErrors},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := configuration.New()
+			for _, f := range tt.flags {
+				cfg.Set(f, true)
+			}
+
+			assert.Equal(t, tt.want, legacy.EffectiveGraphRequested(cfg, tt.mode))
+		})
+	}
+}

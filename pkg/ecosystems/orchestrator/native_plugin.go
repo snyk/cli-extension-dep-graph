@@ -9,15 +9,33 @@ import (
 )
 
 type nativePlugin struct {
-	plugins []ecosystems.SCAPlugin
+	plugins        []ecosystems.SCAPlugin
+	effectiveGraph bool
 }
 
 var _ ecosystems.SCAPlugin = (*nativePlugin)(nil)
 
+// NativePluginOption configures the plugin NativePlugin returns.
+type NativePluginOption func(*nativePlugin)
+
+// WithEffectiveGraph returns each graph as an effective graph, pruned as the
+// legacy CLI prunes for --print-effective-graph. Callers set it when they ask
+// the legacy fallback for an effective graph too, so both agree.
+func WithEffectiveGraph(enabled bool) NativePluginOption {
+	return func(p *nativePlugin) {
+		p.effectiveGraph = enabled
+	}
+}
+
 // NativePlugin lets callers place another resolver before the legacy fallback
-// while retaining the registry's feature gates and dependency order.
-func (r *PluginRegistry) NativePlugin() ecosystems.SCAPlugin {
-	return &nativePlugin{plugins: r.plugins}
+// while retaining the registry's feature gates and dependency order. Graphs
+// are returned as resolved unless WithEffectiveGraph is set.
+func (r *PluginRegistry) NativePlugin(opts ...NativePluginOption) ecosystems.SCAPlugin {
+	p := &nativePlugin{plugins: r.plugins}
+	for _, opt := range opts {
+		opt(p)
+	}
+	return p
 }
 
 func (*nativePlugin) GetName() string          { return "native" }
@@ -48,6 +66,9 @@ func (p *nativePlugin) BuildDepGraphsFromDir(
 				return callbackErr
 			}
 			emitted = true
+			if p.effectiveGraph {
+				toEffectiveGraph(&result, &localOpts)
+			}
 			hadError = hadError || result.Error != nil
 			for _, file := range result.ProcessedFiles {
 				if _, exists := seen[file]; !exists {

@@ -66,8 +66,11 @@ func buildSCAPlugins(
 	if err != nil {
 		return nil, fmt.Errorf("building native plugins: %w", err)
 	}
+	// Native graphs are pruned exactly when the legacy fallback's are.
+	config := ctx.GetConfiguration()
+	effectiveGraph := legacy.EffectiveGraphRequested(config, legacyGraphMode(config))
 	return []ecosystems.SCAPlugin{
-		registry.NativePlugin(),
+		registry.NativePlugin(orchestrator.WithEffectiveGraph(effectiveGraph)),
 		uv.NewPlugin(uv.NewClient(), converter, remoteRepoURL, uv.WithVersionObserver(reportUvVersion(ctx))),
 		newLegacyPlugin(ctx),
 	}, nil
@@ -86,13 +89,19 @@ func reportUvVersion(ctx gafworkflow.InvocationContext) func(string) {
 	}
 }
 
+// legacyGraphMode is the graph mode the caller asked for. Native graphs follow
+// the legacy fallback's mode, so `snyk sbom` keeps the full graph unless it
+// asks for an effective one.
+func legacyGraphMode(config configuration.Configuration) legacy.GraphMode {
+	if config.GetBool(configkeys.KeepCallerGraphMode) {
+		return legacy.GraphModeCaller
+	}
+	return legacy.GraphModeEffectiveWithErrors
+}
+
 // newLegacyPlugin builds the legacy fallback in the graph mode the caller asked for.
 func newLegacyPlugin(ctx gafworkflow.InvocationContext) *legacy.Resolver {
-	mode := legacy.GraphModeEffectiveWithErrors
-	if ctx.GetConfiguration().GetBool(configkeys.KeepCallerGraphMode) {
-		mode = legacy.GraphModeCaller
-	}
-	return legacy.NewPlugin(ctx, legacy.WithGraphMode(mode))
+	return legacy.NewPlugin(ctx, legacy.WithGraphMode(legacyGraphMode(ctx.GetConfiguration())))
 }
 
 const errMsgNoSupportedProjects = "no supported projects detected"
@@ -216,6 +225,7 @@ func buildPluginOptions(config configuration.Configuration) (*ecosystems.SCAPlug
 		WithExclude(parseExcludeFlag(config.GetString(workflow.FlagExclude))).
 		WithExcludePaths(parseExcludeFlag(config.GetString(workflow.FlagExcludePaths))).
 		WithFailFast(config.GetBool(workflow.FlagFailFast)).
+		WithPruneRepeatedSubdependencies(config.GetBool(workflow.FlagPruneRepeatedSubdependencies)).
 		WithForceSingleGraph(config.GetBool(workflow.FlagForceSingleGraph)).
 		WithAssetsProjectName(config.GetBool(workflow.FlagNugetAssetsProjectName)).
 		WithIncludeComponentMetadata(config.GetBool(workflow.FlagIncludeComponentMetadata)).

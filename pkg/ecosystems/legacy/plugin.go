@@ -36,6 +36,21 @@ const (
 	GraphModeCaller
 )
 
+// EffectiveGraphRequested reports whether the legacy CLI, invoked in mode with
+// cfg, returns an effective graph: one it prunes above the path threshold or
+// with -p. It mirrors buildLegacyConfig and ChooseGraphArgument, and the
+// legacy CLI skipping pruning under --print-output-jsonl-with-errors, so
+// native graphs can be returned in the same graph mode.
+func EffectiveGraphRequested(cfg configuration.Configuration, mode GraphMode) bool {
+	if cfg.GetBool(workflow.FlagPrintOutputJsonlWithErrors) {
+		return false
+	}
+	if mode == GraphModeEffectiveWithErrors {
+		return true
+	}
+	return cfg.GetBool(workflow.FlagPrintEffectiveGraph) || cfg.GetBool(workflow.FlagPrintEffectiveGraphWithErrors)
+}
+
 type Resolver struct {
 	ictx      gafworkflow.InvocationContext
 	graphMode GraphMode

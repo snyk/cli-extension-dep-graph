@@ -77,6 +77,9 @@ func NewDefaultPluginRegistry(ictx workflow.InvocationContext) (*PluginRegistry,
 	return r, nil
 }
 
+// ResolveDepgraphs resolves the graphs `snyk test` and `snyk monitor` send.
+// Native graphs are returned as effective graphs, pruned as the legacy CLI
+// prunes the graphs of the fallback plugin.
 func (r *PluginRegistry) ResolveDepgraphs(dir string, opts *ecosystems.SCAPluginOptions) <-chan ecosystems.SCAResult {
 	resultsChan := make(chan ecosystems.SCAResult)
 
@@ -100,7 +103,7 @@ func (r *PluginRegistry) ResolveDepgraphs(dir string, opts *ecosystems.SCAPlugin
 			default:
 			}
 
-			files := executePluginWithResults(ctx, plugin, enhancedLogger, dir, opts, resultsChan)
+			files := executePluginWithResults(ctx, plugin, enhancedLogger, dir, opts, resultsChan, toEffectiveGraph)
 			if len(files) > 0 && !opts.Global.AllProjects {
 				return
 			}
@@ -113,7 +116,8 @@ func (r *PluginRegistry) ResolveDepgraphs(dir string, opts *ecosystems.SCAPlugin
 		default:
 		}
 
-		executePluginWithResults(ctx, legacy.NewPlugin(r.ictx), enhancedLogger, dir, opts, resultsChan)
+		// The legacy CLI already returns its effective graph.
+		executePluginWithResults(ctx, legacy.NewPlugin(r.ictx), enhancedLogger, dir, opts, resultsChan, nil)
 	}()
 
 	return resultsChan
@@ -199,6 +203,7 @@ func executePluginWithResults(
 	dir string,
 	opts *ecosystems.SCAPluginOptions,
 	resultsChan chan ecosystems.SCAResult,
+	transform func(*ecosystems.SCAResult, *ecosystems.SCAPluginOptions),
 ) []string {
 	enhancedLogger.Info().Msg(fmt.Sprintf("Executing %s plugin", plugin.GetName()))
 
@@ -216,6 +221,9 @@ func executePluginWithResults(
 			}
 			seen[p] = struct{}{}
 			processedFiles = append(processedFiles, p)
+		}
+		if transform != nil {
+			transform(&result, opts)
 		}
 		select {
 		case resultsChan <- result:

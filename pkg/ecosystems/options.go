@@ -35,6 +35,9 @@ type GlobalOptions struct {
 	IncludeProvenance             bool                 `arg:"--include-provenance"`
 	IncludeComponentMetadata      bool                 `arg:"--include-component-metadata"` // Hash and distribution URL labels; see componentmetadata.
 	WorkspacePackage              *string              `arg:"--workspace-package"`
+	// PruneRepeatedSubdependencies is the CLI's -p. The orchestrator prunes the
+	// graphs it returns for `snyk test` with it; plugins don't read it.
+	PruneRepeatedSubdependencies bool `arg:"--prune-repeated-subdependencies,-p"`
 	// DetectionDepth caps how deep --all-projects discovery walks, counted in
 	// path segments below the scanned root. 0 means unlimited. Parsed by
 	// ParseDetectionDepth rather than by the argparser so that both entry
@@ -281,6 +284,13 @@ func (o *SCAPluginOptions) WithProjectName(projectName string) *SCAPluginOptions
 // values <= 0 leave the walk unlimited.
 func (o *SCAPluginOptions) WithDetectionDepth(depth int) *SCAPluginOptions {
 	o.Global.DetectionDepth = depth
+	return o
+}
+
+// WithPruneRepeatedSubdependencies mirrors the CLI's -p: graphs returned as
+// effective graphs are pruned even below the legacy path threshold.
+func (o *SCAPluginOptions) WithPruneRepeatedSubdependencies(prune bool) *SCAPluginOptions {
+	o.Global.PruneRepeatedSubdependencies = prune
 	return o
 }
 
