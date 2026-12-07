@@ -240,6 +240,13 @@ func PrepareLegacyFlags(argument string, cfg configuration.Configuration, logger
 		logger.Print("strict-out-of-sync: false")
 	}
 
+	// snyk-swiftpm-plugin turns its build-folder cleanup off only for exactly "false"
+	// (the TypeScript CLI's own coercion), so forward nothing else and let the default apply.
+	if cfg.GetString(workflow.FlagSwiftCleanupBuildDir) == "false" {
+		cmdArgs = append(cmdArgs, "--swift-cleanup-build-dir=false")
+		logger.Print("swift-cleanup-build-dir: false")
+	}
+
 	if cfg.GetBool(workflow.FlagNugetAssetsProjectName) {
 		cmdArgs = append(cmdArgs, "--assets-project-name")
 		logger.Print("NuGet assets-project-name: true")

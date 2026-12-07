@@ -170,6 +170,11 @@ func Test_LegacyResolution(t *testing.T) {
 			expected: "--strict-out-of-sync=false",
 		},
 		{
+			key:      workflow.FlagSwiftCleanupBuildDir,
+			value:    "false",
+			expected: "--swift-cleanup-build-dir=false",
+		},
+		{
 			key:      workflow.FlagNugetAssetsProjectName,
 			value:    true,
 			expected: "--assets-project-name",
@@ -241,6 +246,26 @@ func Test_LegacyResolution(t *testing.T) {
 		require.True(t, ok, "RAW_CMD_ARGS should be a []string")
 		assert.NotContains(t, cmdArgs, "--print-output-jsonl-with-errors")
 	})
+
+	// snyk-swiftpm-plugin cleans up its build folder unless the option is exactly
+	// "false", so only that value is forwarded; anything else leaves the plugin default.
+	for _, value := range []string{"", "true", "FALSE", "0"} {
+		t.Run(fmt.Sprintf("GIVEN swift-cleanup-build-dir is %q WHEN PrepareLegacyFlags THEN it is not forwarded", value), func(t *testing.T) {
+			isolatedConfig := configuration.New()
+			if value != "" {
+				isolatedConfig.Set(workflow.FlagSwiftCleanupBuildDir, value)
+			}
+
+			nopLog := zerolog.Nop()
+			PrepareLegacyFlags("--print-graph", isolatedConfig, &nopLog)
+
+			cmdArgs, ok := isolatedConfig.Get(configuration.RAW_CMD_ARGS).([]string)
+			require.True(t, ok, "RAW_CMD_ARGS should be a []string")
+			for _, arg := range cmdArgs {
+				assert.NotContains(t, arg, "--swift-cleanup-build-dir")
+			}
+		})
+	}
 
 	t.Run("should not include target directory if file flag provided", func(t *testing.T) {
 		config.Set(workflow.FlagFile, "path/to/target/file.js")
