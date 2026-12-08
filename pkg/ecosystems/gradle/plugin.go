@@ -86,7 +86,12 @@ func (p Plugin) BuildDepGraphsFromDir(
 		log = logger.Nop()
 	}
 
-	if err := ValidateOptions(dir, options); err != nil {
+	options, err := applyLegacyConfigurationArg(options)
+	if err != nil {
+		return fmt.Errorf("gradle: invalid options: %w", err)
+	}
+
+	if err = ValidateOptions(dir, options); err != nil {
 		return fmt.Errorf("gradle: invalid options: %w", err)
 	}
 

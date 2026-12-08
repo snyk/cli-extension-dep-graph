@@ -188,6 +188,14 @@ func pluginTestCases() map[string]PluginTestCase {
 			Options:      ecosystems.NewPluginOptions().WithGradleConfigurationMatching("^runtimeClasspath$"),
 			ExpectedFile: "expected_plugin_exact_runtime.json",
 		},
+		// Legacy --configuration after -- selects the same single configuration.
+		"configuration_legacy_pass_through": {
+			Fixture: "configuration-matching",
+			Options: ecosystems.NewPluginOptions().
+				WithGradleConfigurationMatching("(?i)test.*").
+				WithBuildToolArgs([]string{"--configuration", "runtimeClasspath"}),
+			ExpectedFile: "expected_plugin_exact_runtime.json",
+		},
 		// Exercises --configuration-attributes flag functionality using a fixture with dependencies
 		// in multiple configurations. Standard Java plugin sets attributes like org.gradle.usage
 		// on configurations. This validates attribute-based filtering works correctly.
