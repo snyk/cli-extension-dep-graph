@@ -60,6 +60,12 @@ func TestBuildTreeArgs(t *testing.T) {
 	}
 }
 
+func TestBuildTreeArgs_ExtraArgsLastInOrder(t *testing.T) {
+	args := buildTreeArgs(cargoTreeOpts{Pkg: "x", ExtraArgs: []string{"--offline", "--config", "net.retry=5"}})
+
+	assert.Equal(t, []string{"-p", "x", "--offline", "--config", "net.retry=5"}, args[len(args)-5:])
+}
+
 func joinArgs(args []string) string {
 	out := ""
 	for i, a := range args {

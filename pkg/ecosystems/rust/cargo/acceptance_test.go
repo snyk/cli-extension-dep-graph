@@ -227,3 +227,22 @@ func TestAcceptance_ComponentMetadata(t *testing.T) {
 		},
 	}, labels)
 }
+
+// TestAcceptance_BuildToolArgs runs real cargo with an argument after -- that
+// changes its output, to show it reaches cargo tree.
+func TestAcceptance_BuildToolArgs(t *testing.T) {
+	requireCargo(t)
+
+	dir := filepath.Join("testdata", "acceptance", "build-deps")
+	opts := ecosystems.NewPluginOptions().WithBuildToolArgs([]string{"--depth", "1"})
+	results, err := scatest.Run(t.Context(), cargo.Plugin{}, logger.Nop(), dir, opts)
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	require.NoError(t, results[0].Error)
+
+	names := make([]string, 0, len(results[0].DepGraph.Pkgs))
+	for _, p := range results[0].DepGraph.Pkgs {
+		names = append(names, p.Info.Name)
+	}
+	assert.ElementsMatch(t, []string{"snyk-cargo-build-deps", "lazy_static", "cc"}, names)
+}
