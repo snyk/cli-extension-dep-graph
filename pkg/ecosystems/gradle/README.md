@@ -155,6 +155,25 @@ Parallel project execution is safe because each `snykDependencyGraphProject` tas
 
 `GRADLE_OPTS` configuration is left for invoking system to handle, following standard Gradle conventions rather than prescriptive memory tuning.
 
+### Arguments after `--`
+
+Arguments after `--` (`snyk test -- <args>`) are appended to the Gradle invocation after the resolver's own arguments, in order. Use them for build-specific properties and opt-outs, e.g. `-Dscan.tag.snyk` or `--no-configure-on-demand` (the init script's task is not found under configure-on-demand).
+
+They are not checked. Some will not do what a scan needs:
+
+- `-p`/`--project-dir`, `-b`/`--build-file` and `-c`/`--settings-file` scan a different build than the one discovered.
+- `-t`/`--continuous` never exits while a task in the build declares file inputs.
+- Project properties in the `snyk` namespace (`-Psnyk…`, `-Dorg.gradle.project.snyk…`) are the resolver's own settings for its init script; a later value overrides them.
+- Arguments that stop Gradle running the resolver's task or printing its output line, such as `--dry-run`, `--help` or `--debug`, fail the scan with the missing-output error.
+
+`-Dorg.gradle.debug=true` makes Gradle wait for a debugger to attach on port 5005 before running, unless `-Dorg.gradle.debug.suspend=false` is also given.
+
+The arguments come after the resolver's own, so they win where both set the same option: `--daemon`, for example, overrides the resolver's `--no-daemon` and leaves a daemon running. They also come after the resolver's task, `:snykDependencyGraph`, so:
+
+- Task names in them run in the same invocation.
+- A task option such as `--tests` binds to the resolver's task, and Gradle fails with `Unknown command-line option`.
+- Gradle runs in each project's directory, so a relative path resolves against that directory (each discovered build with `--all-projects`), not the directory `snyk` was run from.
+
 ## Integration Tests
 
 Real Gradle invocations are exercised by the integration suite under `pkg/ecosystems/gradle/plugin_integration_test.go`, gated behind the `integration,gradle` build tags. The fixtures live in `pkg/ecosystems/testdata/fixtures/gradle/`.

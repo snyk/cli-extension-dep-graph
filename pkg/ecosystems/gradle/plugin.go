@@ -500,7 +500,8 @@ func buildExtraArgs(projectDir string, options *ecosystems.SCAPluginOptions) []s
 		args = append(args, "-PsnykConfAttr="+configAttrs)
 	}
 
-	return args
+	// Last, so a user argument wins over the resolver's (e.g. --daemon over --no-daemon).
+	return append(args, options.Global.BuildToolArgs...)
 }
 
 // isBuildFile reports whether path refers to a Gradle build file.
