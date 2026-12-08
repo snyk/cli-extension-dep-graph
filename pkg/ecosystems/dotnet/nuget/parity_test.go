@@ -5,7 +5,7 @@ package nuget_test
 // up as a test failure rather than as a difference in customers' results.
 //
 // See testdata/parity/dotnet_6/README.md for where the two files come from and
-// what the one permitted difference is.
+// what the two permitted differences are.
 
 import (
 	"encoding/json"

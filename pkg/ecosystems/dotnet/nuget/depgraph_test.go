@@ -49,6 +49,29 @@ func pkgIDs(pkgs []godepgraph.Pkg) []string {
 	return ids
 }
 
+// depsInOrder returns a node's dependency ids in graph order.
+// depsOf sorts, which hides a pruned edge that moved behind a later sibling.
+func depsInOrder(t *testing.T, graph *godepgraph.DepGraph, nodeID string) []string {
+	t.Helper()
+
+	for _, node := range graph.Graph.Nodes {
+		if node.NodeID != nodeID {
+			continue
+		}
+
+		deps := make([]string, len(node.Deps))
+		for i, dep := range node.Deps {
+			deps[i] = dep.NodeID
+		}
+
+		return deps
+	}
+
+	t.Fatalf("no node %q in the graph", nodeID)
+
+	return nil
+}
+
 // depsOf returns the sorted node IDs a node depends on.
 func depsOf(t *testing.T, graph *godepgraph.DepGraph, nodeID string) []string {
 	t.Helper()
@@ -575,4 +598,24 @@ func TestBuildDepGraph_DotnetExampleRepo(t *testing.T) {
 	assert.Equal(t, 229, nodeCount, "must have 229 nodes")
 	assert.Equal(t, 34, prunedCount, "must have 34 pruned nodes")
 	assert.Equal(t, 0, twinCount, "must have zero twin edges")
+}
+
+// Shared is an earlier direct dependency than Parent, so Parent's edge to Shared
+// is a pruned back-edge and is decided before Parent's real edge to Other.
+// That order is the walk order; moving the pruned edge to the end changes paths.
+func TestBuildDepGraph_PrunedEdgeKeepsWalkOrder(t *testing.T) {
+	graph := build(t, `{
+      "targets": {
+        "net8.0": {
+          "Shared/1.0.0": { "type": "package" },
+          "Parent/1.0.0": { "type": "package", "dependencies": { "Shared": "1.0.0", "Other": "1.0.0" } },
+          "Other/1.0.0": { "type": "package" }
+        }
+      },
+      "projectFileDependencyGroups": { "net8.0": [ "Shared >= 1.0.0", "Parent >= 1.0.0" ] },
+      "project": { "version": "1.0.0", "frameworks": { "net8.0": {} } }
+    }`)
+
+	assert.Equal(t, []string{"Shared@1.0.0", "Parent@1.0.0"}, depsInOrder(t, graph, graph.Graph.RootNodeID))
+	assert.Equal(t, []string{"Shared@1.0.0" + prunedNodeSuffix, "Other@1.0.0"}, depsInOrder(t, graph, "Parent@1.0.0"))
 }

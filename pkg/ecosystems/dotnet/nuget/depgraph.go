@@ -39,10 +39,9 @@ func buildDepGraph(ctx context.Context, assets *projectAssets, rootName, targets
 	}
 
 	g := &graphBuilder{
-		edgeSet:       newEdgeSet(builder),
-		resolved:      resolvePackages(&target),
-		hasRealEdge:   make(map[string]map[string]bool),
-		pendingPruned: nil,
+		edgeSet:    newEdgeSet(builder),
+		resolved:   resolvePackages(&target),
+		plannedSet: map[planKey]struct{}{},
 	}
 
 	direct := assets.directDependencies(targetsKey)
@@ -65,7 +64,6 @@ func buildDepGraph(ctx context.Context, assets *projectAssets, rootName, targets
 		return nil, err
 	}
 
-	// Add deferred pruned edges that weren't superseded by real edges
 	if err := g.finalizePrunedEdges(); err != nil {
 		return nil, err
 	}
@@ -113,29 +111,38 @@ func (e *edgeSet) connect(parentNodeID, childNodeID string) error {
 	return nil
 }
 
-type graphBuilder struct {
-	*edgeSet
-	resolved map[string]resolvedPackage
-	// hasRealEdge tracks which parent->child pairs have real edges
-	hasRealEdge map[string]map[string]bool
-	// pendingPruned holds deferred pruned edges finalized after the tree walk
-	pendingPruned []prunedEdge
+type planKey struct {
+	parent string
+	child  string
+	pruned bool
 }
 
-type prunedEdge struct {
+type plannedEdge struct {
 	parent string
 	child  string
 	info   *godepgraph.PkgInfo
+	pruned bool
 }
 
-// addChildren connects each named dependency to parentNodeID and recurses,
-// reproducing recursivelyPopulateNodes in snyk-nuget-plugin's v3 parser.
+// graphBuilder records each parent/child decision once, in walk order, and
+// emits the survivors after the walk. A pruned decision is dropped when the
+// same parent also has a real edge. Each surviving edge stays where its own
+// decision was first recorded.
+type graphBuilder struct {
+	*edgeSet
+	resolved   map[string]resolvedPackage
+	planned    []plannedEdge
+	plannedSet map[planKey]struct{}
+}
+
+// addChildren records each dependency of parentNodeID and recurses.
 //
 // visited is copied once per call and then mutated across this parent's
-// children, so a child is pruned when it appears among its own ancestors or
-// among siblings already walked at this level. That asymmetry is upstream's and
-// decides which edges become pruned leaves, so it is reproduced rather than
-// tidied up.
+// children, so a child is a pruned candidate when it appears among its own
+// ancestors or among siblings already walked at this level. That asymmetry
+// is upstream's and still chooses the candidate. The candidate is emitted
+// only when no route records a real edge for the same pair, and a surviving
+// edge stays at the position where this walk first recorded it.
 func (g *graphBuilder) addChildren(
 	ctx context.Context,
 	parentNodeID string,
@@ -147,10 +154,6 @@ func (g *graphBuilder) addChildren(
 	// the work would diverge from upstream.
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("resolving dependencies: %w", err)
-	}
-
-	if g.hasRealEdge[parentNodeID] == nil {
-		g.hasRealEdge[parentNodeID] = make(map[string]bool)
 	}
 
 	local := make(map[string]struct{}, len(visited)+len(childNames))
@@ -174,28 +177,11 @@ func (g *graphBuilder) addChildren(
 		childNodeID := pkgNodeID(pkg.name, pkg.version)
 
 		if _, seen := local[childNodeID]; seen {
-			// Child in visited - defer pruned edge
-			if !g.hasRealEdge[parentNodeID][childNodeID] {
-				g.pendingPruned = append(g.pendingPruned, prunedEdge{
-					parent: parentNodeID,
-					child:  childNodeID,
-					info:   info,
-				})
-			}
-
+			g.plan(parentNodeID, childNodeID, info, true)
 			continue
 		}
 
-		// Child not in visited - add real edge
-		if !g.hasRealEdge[parentNodeID][childNodeID] {
-			g.builder.AddNode(childNodeID, info)
-
-			if err := g.connect(parentNodeID, childNodeID); err != nil {
-				return err
-			}
-		}
-
-		g.hasRealEdge[parentNodeID][childNodeID] = true
+		g.plan(parentNodeID, childNodeID, info, false)
 		local[childNodeID] = struct{}{}
 
 		if err := g.addChildren(ctx, childNodeID, pkg.deps.Keys(), local); err != nil {
@@ -206,20 +192,54 @@ func (g *graphBuilder) addChildren(
 	return nil
 }
 
-// finalizePrunedEdges adds pending pruned edges that don't have corresponding real edges.
-func (g *graphBuilder) finalizePrunedEdges() error {
-	for _, pending := range g.pendingPruned {
-		// Only add pruned edge if no real edge exists
-		if !g.hasRealEdge[pending.parent][pending.child] {
-			prunedNodeID := pending.child + prunedNodeSuffix
+func (g *graphBuilder) plan(parent, child string, info *godepgraph.PkgInfo, pruned bool) {
+	key := planKey{parent: parent, child: child, pruned: pruned}
+	if _, ok := g.plannedSet[key]; ok {
+		return
+	}
 
-			g.builder.AddNode(prunedNodeID, pending.info, godepgraph.WithNodeInfo(&godepgraph.NodeInfo{
+	g.plannedSet[key] = struct{}{}
+	g.planned = append(g.planned, plannedEdge{
+		parent: parent,
+		child:  child,
+		info:   info,
+		pruned: pruned,
+	})
+}
+
+// finalizePrunedEdges emits recorded edges in first-seen order. A pruned
+// decision is dropped only when the same parent has a real edge to that child.
+func (g *graphBuilder) finalizePrunedEdges() error {
+	hasReal := make(map[string]map[string]bool)
+	for _, edge := range g.planned {
+		if edge.pruned {
+			continue
+		}
+
+		if hasReal[edge.parent] == nil {
+			hasReal[edge.parent] = make(map[string]bool)
+		}
+
+		hasReal[edge.parent][edge.child] = true
+	}
+
+	for _, edge := range g.planned {
+		if edge.pruned && hasReal[edge.parent][edge.child] {
+			continue
+		}
+
+		childNodeID := edge.child
+		if edge.pruned {
+			childNodeID += prunedNodeSuffix
+			g.builder.AddNode(childNodeID, edge.info, godepgraph.WithNodeInfo(&godepgraph.NodeInfo{
 				Labels: map[string]string{prunedLabelKey: prunedLabelValue},
 			}))
+		} else {
+			g.builder.AddNode(childNodeID, edge.info)
+		}
 
-			if err := g.connect(pending.parent, prunedNodeID); err != nil {
-				return err
-			}
+		if err := g.connect(edge.parent, childNodeID); err != nil {
+			return err
 		}
 	}
 

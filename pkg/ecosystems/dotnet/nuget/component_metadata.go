@@ -139,8 +139,9 @@ func (c *componentLabeler) labelFrameworkGraph(
 }
 
 // labelNodes applies labelsOf's labels to each package node. It runs over the
-// built graph because both graph builders reproduce upstream's walk exactly,
-// and labeling is no part of that walk.
+// built graph because labeling is separate from either builder's walk. The
+// assets walk can drop a pruned edge when the same parent also has the real
+// edge; labels still belong on the full node only.
 //
 // Only a package's own node, whose ID is pkgNodeID of its name and version,
 // is labeled. That leaves out the root, which is the project, and every
