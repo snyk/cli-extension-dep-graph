@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 
 	"github.com/snyk/error-catalog-golang-public/opensource/ecosystems"
 	"github.com/snyk/error-catalog-golang-public/snyk"
 	"github.com/snyk/error-catalog-golang-public/snyk_errors"
 
+	"github.com/snyk/cli-extension-dep-graph/v2/internal/childenv"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/logger"
 )
 
@@ -28,6 +30,25 @@ type InstallItem struct {
 	Metadata        PackageMetadata `json:"metadata"`
 	Requested       bool            `json:"requested"`        // True if explicitly requested in requirements
 	RequestedExtras []string        `json:"requested_extras"` //nolint:tagliatelle // pip's JSON output uses snake_case
+	// DownloadInfo describes the exact file pip picked for this machine. It is
+	// read only for --include-component-metadata labels.
+	DownloadInfo *DownloadInfo `json:"download_info,omitempty"` //nolint:tagliatelle // pip's JSON output uses snake_case
+}
+
+// DownloadInfo is pip's direct URL data for an install item (PEP 610). Only
+// archive installs describe a single file: VCS and directory installs carry
+// vcs_info or dir_info instead, and their URL names a repository or folder.
+type DownloadInfo struct {
+	URL         string       `json:"url"`
+	ArchiveInfo *ArchiveInfo `json:"archive_info,omitempty"` //nolint:tagliatelle // pip's JSON output uses snake_case
+}
+
+// ArchiveInfo holds the archive's digests. Hashes (algorithm to hex digest)
+// appears from pip 23.0; Hash ("<alg>=<hex>") is on every version and
+// deprecated, so it is read only when Hashes is empty.
+type ArchiveInfo struct {
+	Hash   string            `json:"hash,omitempty"`
+	Hashes map[string]string `json:"hashes,omitempty"`
 }
 
 // IsDirectDependency returns true if this package is a direct dependency.
@@ -159,11 +180,20 @@ type CommandExecutor interface {
 }
 
 // DefaultExecutor uses os/exec to run commands.
-type DefaultExecutor struct{}
+type DefaultExecutor struct {
+	// Dir is the working directory; empty means the process's.
+	Dir string
+}
 
 // Execute runs a command with optional stdin input and returns its stdout output.
 func (e *DefaultExecutor) Execute(ctx context.Context, stdin, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = e.Dir
+	env, err := childenv.Environ(cmd.Dir)
+	if err != nil {
+		return nil, fmt.Errorf("prepare %s command: %w", name, err)
+	}
+	cmd.Env = env
 
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
@@ -234,6 +264,17 @@ func classifyPipError(ctx context.Context, log logger.Logger, err error) error {
 		)
 	}
 
+	// Prefer Python version mismatch over package-not-found when pip ignored the
+	// exact requested pin for Requires-Python. pip emits both messages for that
+	// case; matching on bare "Requires-Python" is too broad (older Pythons print
+	// Ignored…Requires-Python for unrelated packages even when the pin is missing).
+	if pinnedRequirementIgnoredForPythonVersion(stderr) {
+		return ecosystems.NewPipUnsupportedPythonVersionError(
+			fmt.Sprintf("Python version mismatch: %s", stderr),
+			snyk_errors.WithCause(errors.New(stderr)),
+		)
+	}
+
 	// Check for package not found errors
 	if strings.Contains(stderr, "Could not find a version") ||
 		strings.Contains(stderr, "No matching distribution") ||
@@ -281,6 +322,32 @@ func classifyPipError(ctx context.Context, log logger.Logger, err error) error {
 		fmt.Sprintf("Pip install failed: %s", stderr),
 		snyk_errors.WithCause(errors.New(stderr)),
 	)
+}
+
+// pinnedRequirementRE captures name==version from pip's "Could not find a version…"
+// line, stopping before whitespace or a PEP 508 marker (';').
+var pinnedRequirementRE = regexp.MustCompile(
+	`Could not find a version that satisfies the requirement ([^;\s]+)==([^;\s]+)`)
+
+// pinnedRequirementIgnoredForPythonVersion reports whether pip's stderr shows that
+// the exact pin from "Could not find a version that satisfies the requirement name==X"
+// was listed among versions ignored for a different Python version. Matching only the
+// pin's version (as a whole "X Requires-Python" token) keeps unrelated
+// Ignored…Requires-Python noise from flipping a true package-not-found into a
+// version-mismatch error.
+func pinnedRequirementIgnoredForPythonVersion(stderr string) bool {
+	const ignoredMarker = "Ignored the following versions that require a different python version"
+	if !strings.Contains(stderr, ignoredMarker) {
+		return false
+	}
+	m := pinnedRequirementRE.FindStringSubmatch(stderr)
+	if m == nil {
+		return false
+	}
+	version := m[2]
+	// Bound the version token so "1.0" does not match inside "11.0 Requires-Python".
+	ignoredVersionRE := regexp.MustCompile(`(?:^|[^0-9A-Za-z.+_-])` + regexp.QuoteMeta(version) + ` Requires-Python`)
+	return ignoredVersionRE.MatchString(stderr)
 }
 
 // extractFailedPackageName attempts to extract the package name from pip error output.
