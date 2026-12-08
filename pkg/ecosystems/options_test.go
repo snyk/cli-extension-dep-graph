@@ -532,3 +532,57 @@ func TestWithIncludeComponentMetadata(t *testing.T) {
 	assert.True(t, NewPluginOptions().WithIncludeComponentMetadata(true).Global.IncludeComponentMetadata)
 	assert.False(t, NewPluginOptions().WithIncludeComponentMetadata(false).Global.IncludeComponentMetadata)
 }
+
+func TestNewPluginOptionsFromRawFlags_BuildToolArgs(t *testing.T) {
+	tests := []struct {
+		name     string
+		rawFlags []string
+		want     []string
+	}{
+		{name: "no double dash", rawFlags: []string{"--dev"}, want: nil},
+		{
+			name:     "tail after double dash",
+			rawFlags: []string{"--dev", "--", "-Dscan.tag.snyk", "--no-configure-on-demand"},
+			want:     []string{"-Dscan.tag.snyk", "--no-configure-on-demand"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := NewPluginOptionsFromRawFlags(tt.rawFlags)
+
+			require.NoError(t, err)
+			assert.True(t, got.Global.IncludeDev)
+			assert.Equal(t, tt.want, got.Global.BuildToolArgs)
+		})
+	}
+}
+
+func TestNewPluginOptionsFromRawFlags_SnykFlagAfterDoubleDashNotParsed(t *testing.T) {
+	got, err := NewPluginOptionsFromRawFlags([]string{"--", "--init-script", "x.gradle"})
+
+	require.NoError(t, err)
+	assert.Empty(t, got.Gradle.InitScript)
+	assert.Equal(t, []string{"--init-script", "x.gradle"}, got.Global.BuildToolArgs)
+}
+
+func TestWithBuildToolArgs(t *testing.T) {
+	args := []string{"-q"}
+	opts := NewPluginOptions().WithBuildToolArgs(args)
+	args[0] = "mutated"
+
+	assert.Equal(t, []string{"-q"}, opts.Global.BuildToolArgs)
+}
+
+func TestNewPluginOptionsFromRawFlags_ValueFlagBeforeDoubleDash(t *testing.T) {
+	_, err := NewPluginOptionsFromRawFlags([]string{"--file", "--", "-q"})
+
+	require.ErrorContains(t, err, "--file requires a value")
+}
+
+func TestNewPluginOptionsFromRawFlags_TrailingDoubleDash(t *testing.T) {
+	got, err := NewPluginOptionsFromRawFlags([]string{"--dev", "--"})
+
+	require.NoError(t, err)
+	assert.Nil(t, got.Global.BuildToolArgs, "must match WithBuildToolArgs, which buildPluginOptions uses")
+}
