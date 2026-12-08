@@ -370,7 +370,9 @@ snyk test -- --no-configure-on-demand -Dscan.tag.snyk
 | Cargo | Yes, behind feature flag `internal-cargo-resolver` | [Placement and caveats](./rust/cargo/README.md#arguments-after---) |
 | .NET | No | The resolver reads files and runs no tool, so there is nothing to pass them to |
 | JS (pnpm, bun) | No | The resolvers only read the lockfile (`pnpm list --lockfile-only`, `bun why`); no argument would fetch or build anything, only narrow the graph or break the output |
-| Python, Bazel | Not yet | The arguments are ignored, without a warning |
+| Python (uv) | Yes, when the CLI uses SBOM resolution (`use-sbom-resolution`) | [Placement and caveats](./python/README.md#arguments-after---) |
+| Python (pip, pipenv) | Yes, once the CLI runs these resolvers | [Placement and caveats](./python/README.md#arguments-after---) |
+| Bazel | Not yet | The arguments are ignored, without a warning |
 
 Update this table when an ecosystem starts consuming the arguments.
 

@@ -296,7 +296,7 @@ func (p Plugin) getInstallReport(
 
 	// Get pip install report passing packages and constraints directly
 	report, err := pip.GetInstallReportFromPackagesWithExecutor(ctx, log, packages, constraints,
-		options.Python.NoBuildIsolation, &pip.DefaultExecutor{Dir: workDir})
+		options.Python.NoBuildIsolation, &pip.DefaultExecutor{Dir: workDir}, options.Global.BuildToolArgs...)
 	if err != nil {
 		return nil, fmt.Errorf("pip install report failed: %w", err)
 	}
