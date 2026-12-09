@@ -436,6 +436,47 @@ func Test_handleSBOMResolution_dotnetResolver(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "NamedByRestore", graph.GetRootPkg().Info.Name)
 	})
+
+	// The prefix is concatenated onto the scan-root name. The target file is
+	// what a monitored project is keyed by, so the flag must not move it.
+	t.Run("flag on: --project-name-prefix renames the project and leaves the target file", func(t *testing.T) {
+		dir := t.TempDir()
+		writeAssets(t, dir, `{
+          "version": 3,
+          "targets": { "net8.0": { "Newtonsoft.Json/13.0.3": { "type": "package" } } },
+          "projectFileDependencyGroups": { "net8.0": [ "Newtonsoft.Json >= 13.0.3" ] },
+          "project": {
+            "version": "1.0.0",
+            "frameworks": { "net8.0": { "targetAlias": "net8.0" } }
+          }
+        }`)
+
+		const prefix = "pexip/mcu/dotnet/"
+		without, _ := run(t, dir, true, false, nil)
+		with, _ := run(t, dir, true, false, nil, func(config configuration.Configuration) {
+			config.Set(workflow.FlagNugetProjectNamePrefix, prefix)
+		})
+
+		require.Len(t, without, 1)
+		require.Len(t, with, 1)
+
+		plainPayload, ok := without[0].GetPayload().([]byte)
+		require.True(t, ok)
+		plainGraph, err := dg.UnmarshalJSON(plainPayload)
+		require.NoError(t, err)
+
+		prefixedPayload, ok := with[0].GetPayload().([]byte)
+		require.True(t, ok)
+		prefixedGraph, err := dg.UnmarshalJSON(prefixedPayload)
+		require.NoError(t, err)
+
+		assert.Equal(t, filepath.Base(dir), plainGraph.GetRootPkg().Info.Name)
+		assert.Equal(t, prefix+plainGraph.GetRootPkg().Info.Name, prefixedGraph.GetRootPkg().Info.Name)
+		assert.NotEmpty(t, metaString(t, without[0], workflow.MetaKeyNormalisedTargetFile))
+		assert.Equal(t,
+			metaString(t, without[0], workflow.MetaKeyNormalisedTargetFile),
+			metaString(t, with[0], workflow.MetaKeyNormalisedTargetFile))
+	})
 }
 
 func Test_buildPluginOptions_dotnetFlags(t *testing.T) {

@@ -540,18 +540,18 @@ func (p Plugin) discoverTargetFiles(
 	dir string,
 	options *ecosystems.SCAPluginOptions,
 ) ([]discovery.FindResult, error) {
+	var (
+		files []discovery.FindResult
+		err   error
+	)
+
 	switch {
 	case options.Global.TargetFile != nil:
 		if !isSupportedTargetFile(*options.Global.TargetFile) {
 			return nil, nil
 		}
 
-		files, err := discovery.FindFiles(ctx, log, dir, discovery.WithTargetFile(*options.Global.TargetFile))
-		if err != nil {
-			return nil, fmt.Errorf("discovering .NET target files: %w", err)
-		}
-
-		return files, nil
+		files, err = discovery.FindFiles(ctx, log, dir, discovery.WithTargetFile(*options.Global.TargetFile))
 
 	case options.Global.AllProjects:
 		// WithCommonExcludes matches the CLI's own ignoreFolders. It does not
@@ -569,18 +569,26 @@ func (p Plugin) discoverTargetFiles(
 			findOpts = append(findOpts, discovery.WithExcludes(options.Global.ExcludePaths...))
 		}
 
-		files, err := discovery.FindFiles(ctx, log, dir, findOpts...)
-		if err != nil {
-			return nil, fmt.Errorf("discovering .NET target files: %w", err)
-		}
-
-		return files, nil
+		files, err = discovery.FindFiles(ctx, log, dir, findOpts...)
 
 	default:
 		// Check the root directory only; return empty (not an error) when it
-		// holds no .NET target file.
+		// holds no .NET target file. Precedence order is already fixed.
 		return rootTargetFiles(dir)
 	}
+
+	if err != nil {
+		return nil, fmt.Errorf("discovering .NET target files: %w", err)
+	}
+
+	// FindFiles dedupes into a map, so the slice follows map iteration.
+	// A scan that matches nothing attributes its error to the first
+	// project declined, and that file has to be the same on every run.
+	slices.SortFunc(files, func(a, b discovery.FindResult) int {
+		return strings.Compare(a.RelPath, b.RelPath)
+	})
+
+	return files, nil
 }
 
 // rootTargetFiles returns the one manifest a single-project scan of dir

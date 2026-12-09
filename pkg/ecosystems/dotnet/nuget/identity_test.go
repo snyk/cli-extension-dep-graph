@@ -379,18 +379,19 @@ func TestPlugin_ProjectNamePrefixMirrorsInspectSpec(t *testing.T) {
 				write(t, root, name, content)
 			}
 
-			plain := scan(t, root, ecosystems.NewPluginOptions().WithCLIProjectIdentity(true))
-			prefixed := scan(t, root, ecosystems.NewPluginOptions().WithCLIProjectIdentity(true).WithProjectNamePrefix(upstreamPrefix))
+			plain := resultsByIdentity(t, scan(t, root, ecosystems.NewPluginOptions().WithCLIProjectIdentity(true)))
+			prefixed := resultsByIdentity(t, scan(t, root, ecosystems.NewPluginOptions().WithCLIProjectIdentity(true).WithProjectNamePrefix(upstreamPrefix)))
 
-			require.Len(t, plain, len(prefixed))
 			require.NotEmpty(t, prefixed)
-			for i := range prefixed {
-				assert.Equal(t, upstreamPrefix+tt.dir, prefixed[i].ProjectDescriptor.Identity.RootComponentName)
-				if prefixed[i].DepGraph != nil {
-					assert.Equal(t, upstreamPrefix+tt.dir, prefixed[i].DepGraph.GetRootPkg().Info.Name)
-				}
-				assert.Equal(t, plain[i].ProjectDescriptor.GetTargetFile(), prefixed[i].ProjectDescriptor.GetTargetFile())
-				assert.Equal(t, plain[i].ProcessedFiles, prefixed[i].ProcessedFiles)
+			require.Len(t, prefixed, len(plain))
+			for key, got := range prefixed {
+				base, ok := plain[key]
+				require.Truef(t, ok, "prefixed scan has no match for %q runtime %q", key.file, key.runtime)
+				assert.Equal(t, upstreamPrefix+tt.dir, got.ProjectDescriptor.Identity.RootComponentName)
+				require.NotNil(t, got.DepGraph)
+				assert.Equal(t, upstreamPrefix+tt.dir, got.DepGraph.GetRootPkg().Info.Name)
+				assert.Equal(t, base.ProjectDescriptor.GetTargetFile(), got.ProjectDescriptor.GetTargetFile())
+				assert.Equal(t, base.ProcessedFiles, got.ProcessedFiles)
 			}
 		})
 	}
@@ -409,18 +410,19 @@ func TestPlugin_ProjectNamePrefixUsesTheScanRootForEveryProject(t *testing.T) {
 	wantName := customerPrefix + "libs"
 
 	t.Run("--all-projects", func(t *testing.T) {
-		plain := scan(t, root, allProjects().WithCLIProjectIdentity(true))
-		prefixed := scan(t, root, allProjects().WithCLIProjectIdentity(true).WithProjectNamePrefix(customerPrefix))
+		plain := resultsByIdentity(t, scan(t, root, allProjects().WithCLIProjectIdentity(true)))
+		prefixed := resultsByIdentity(t, scan(t, root, allProjects().WithCLIProjectIdentity(true).WithProjectNamePrefix(customerPrefix)))
 
 		require.NotEmpty(t, prefixed)
-		assert.Len(t, prefixed, len(plain))
-		for i := range prefixed {
-			assert.Equal(t, wantName, prefixed[i].ProjectDescriptor.Identity.RootComponentName)
-			if prefixed[i].DepGraph != nil {
-				assert.Equal(t, wantName, prefixed[i].DepGraph.GetRootPkg().Info.Name)
-			}
-			assert.Equal(t, plain[i].ProjectDescriptor.GetTargetFile(), prefixed[i].ProjectDescriptor.GetTargetFile())
-			assert.Equal(t, plain[i].ProcessedFiles, prefixed[i].ProcessedFiles)
+		require.Len(t, prefixed, len(plain))
+		for key, got := range prefixed {
+			base, ok := plain[key]
+			require.Truef(t, ok, "prefixed scan has no match for %q runtime %q", key.file, key.runtime)
+			assert.Equal(t, wantName, got.ProjectDescriptor.Identity.RootComponentName)
+			require.NotNil(t, got.DepGraph)
+			assert.Equal(t, wantName, got.DepGraph.GetRootPkg().Info.Name)
+			assert.Equal(t, base.ProjectDescriptor.GetTargetFile(), got.ProjectDescriptor.GetTargetFile())
+			assert.Equal(t, base.ProcessedFiles, got.ProcessedFiles)
 		}
 	})
 
@@ -529,17 +531,20 @@ func TestPlugin_ProjectNamePrefixOnEveryResultKind(t *testing.T) {
 		write(t, root, "libs.csproj", csprojNet45)
 		write(t, root, filepath.Join("obj", "project.assets.json"), multiTargetAssets)
 
-		plain := scan(t, root, ecosystems.NewPluginOptions().WithCLIProjectIdentity(true))
-		prefixed := scan(t, root, ecosystems.NewPluginOptions().WithCLIProjectIdentity(true).WithProjectNamePrefix(prefix))
+		plain := resultsByIdentity(t, scan(t, root, ecosystems.NewPluginOptions().WithCLIProjectIdentity(true)))
+		prefixed := resultsByIdentity(t, scan(t, root, ecosystems.NewPluginOptions().WithCLIProjectIdentity(true).WithProjectNamePrefix(prefix)))
 
 		require.Len(t, plain, 2)
 		require.Len(t, prefixed, 2)
-		for i := range prefixed {
-			assert.Equal(t, prefix+"libs", prefixed[i].ProjectDescriptor.Identity.RootComponentName)
-			assert.Equal(t, prefix+"libs", prefixed[i].DepGraph.GetRootPkg().Info.Name)
-			assert.Equal(t, plain[i].ProjectDescriptor.GetTargetFile(), prefixed[i].ProjectDescriptor.GetTargetFile())
-			assert.Equal(t, plain[i].ProcessedFiles, prefixed[i].ProcessedFiles)
-			assert.Equal(t, plain[i].ProjectDescriptor.Identity.TargetRuntime, prefixed[i].ProjectDescriptor.Identity.TargetRuntime)
+		for key, got := range prefixed {
+			base, ok := plain[key]
+			require.Truef(t, ok, "prefixed scan has no match for %q runtime %q", key.file, key.runtime)
+			assert.Equal(t, prefix+"libs", got.ProjectDescriptor.Identity.RootComponentName)
+			require.NotNil(t, got.DepGraph)
+			assert.Equal(t, prefix+"libs", got.DepGraph.GetRootPkg().Info.Name)
+			assert.Equal(t, base.ProjectDescriptor.GetTargetFile(), got.ProjectDescriptor.GetTargetFile())
+			assert.Equal(t, base.ProcessedFiles, got.ProcessedFiles)
+			assert.Equal(t, base.ProjectDescriptor.Identity.TargetRuntime, got.ProjectDescriptor.Identity.TargetRuntime)
 		}
 	})
 
@@ -548,24 +553,28 @@ func TestPlugin_ProjectNamePrefixOnEveryResultKind(t *testing.T) {
 		write(t, root, "libs.csproj", csprojNet45)
 		write(t, root, filepath.Join("obj", "project.assets.json"), assetsMissingOneFramework)
 
-		plain := scan(t, root, ecosystems.NewPluginOptions().WithCLIProjectIdentity(true))
-		prefixed := scan(t, root, ecosystems.NewPluginOptions().WithCLIProjectIdentity(true).WithProjectNamePrefix(prefix))
+		plain := resultsByIdentity(t, scan(t, root, ecosystems.NewPluginOptions().WithCLIProjectIdentity(true)))
+		prefixed := resultsByIdentity(t, scan(t, root, ecosystems.NewPluginOptions().WithCLIProjectIdentity(true).WithProjectNamePrefix(prefix)))
 
 		require.Len(t, prefixed, len(plain))
-		require.NotEmpty(t, errorResults(prefixed))
-		for i := range prefixed {
-			assert.Equal(t, prefix+"libs", prefixed[i].ProjectDescriptor.Identity.RootComponentName)
-			if prefixed[i].DepGraph != nil {
-				assert.Equal(t, prefix+"libs", prefixed[i].DepGraph.GetRootPkg().Info.Name)
+		sawError := false
+		for key, got := range prefixed {
+			base, ok := plain[key]
+			require.Truef(t, ok, "prefixed scan has no match for %q runtime %q", key.file, key.runtime)
+			assert.Equal(t, prefix+"libs", got.ProjectDescriptor.Identity.RootComponentName)
+			assert.Equal(t, base.ProjectDescriptor.GetTargetFile(), got.ProjectDescriptor.GetTargetFile())
+			assert.Equal(t, base.ProcessedFiles, got.ProcessedFiles)
+			if key.failed {
+				sawError = true
+				require.Error(t, got.Error)
+				assert.Nil(t, got.DepGraph)
+				continue
 			}
-			assert.Equal(t, plain[i].ProjectDescriptor.GetTargetFile(), prefixed[i].ProjectDescriptor.GetTargetFile())
-			assert.Equal(t, plain[i].ProcessedFiles, prefixed[i].ProcessedFiles)
-			if plain[i].Error == nil {
-				assert.NoError(t, prefixed[i].Error)
-			} else {
-				assert.Error(t, prefixed[i].Error)
-			}
+			require.NoError(t, got.Error)
+			require.NotNil(t, got.DepGraph)
+			assert.Equal(t, prefix+"libs", got.DepGraph.GetRootPkg().Info.Name)
 		}
+		assert.True(t, sawError, "the framework with no resolved packages is an error result")
 	})
 
 	t.Run("claim-only and the scan-level error under --dotnet-target-framework", func(t *testing.T) {
@@ -579,33 +588,53 @@ func TestPlugin_ProjectNamePrefixOnEveryResultKind(t *testing.T) {
 			return allProjects().WithCLIProjectIdentity(true).WithDotnetTargetFramework(framework).WithProjectNamePrefix(prefix)
 		}
 
-		plain := scan(t, root, options("", "net8.0"))
-		prefixed := scan(t, root, options(prefix, "net8.0"))
+		plain := resultsByIdentity(t, scan(t, root, options("", "net8.0")))
+		prefixed := resultsByIdentity(t, scan(t, root, options(prefix, "net8.0")))
 		require.Len(t, prefixed, len(plain))
-		assert.Empty(t, errorResults(prefixed), "a project that targets something else is claimed, not failed")
 
 		var claims int
-		for i := range prefixed {
-			assert.Equal(t, plain[i].ProjectDescriptor.GetTargetFile(), prefixed[i].ProjectDescriptor.GetTargetFile())
-			assert.Equal(t, plain[i].ProcessedFiles, prefixed[i].ProcessedFiles)
-			if prefixed[i].DepGraph == nil {
+		for key, got := range prefixed {
+			base, ok := plain[key]
+			require.Truef(t, ok, "prefixed scan has no match for %q runtime %q", key.file, key.runtime)
+			require.NoError(t, got.Error, "a project that targets something else is claimed, not failed")
+			assert.Equal(t, base.ProcessedFiles, got.ProcessedFiles)
+			require.NotNil(t, got.ResolverMetadata)
+			require.NotNil(t, base.ResolverMetadata)
+			assert.Equal(t, base.ResolverMetadata.NormalisedTargetFile, got.ResolverMetadata.NormalisedTargetFile)
+			if got.DepGraph == nil {
 				claims++
-				assert.Empty(t, prefixed[i].ProjectDescriptor.Identity.RootComponentName,
+				assert.Empty(t, got.ProjectDescriptor.GetTargetFile(),
+					"a claim-only result has no descriptor; the file lives on the metadata")
+				assert.Empty(t, got.ProjectDescriptor.Identity.RootComponentName,
 					"a claim-only result has no project name to prefix")
+				assert.NotEmpty(t, got.ResolverMetadata.NormalisedTargetFile)
 				continue
 			}
-			assert.Equal(t, prefix+"libs", prefixed[i].ProjectDescriptor.Identity.RootComponentName)
-			assert.Equal(t, prefix+"libs", prefixed[i].DepGraph.GetRootPkg().Info.Name)
+			assert.Equal(t, prefix+"libs", got.ProjectDescriptor.Identity.RootComponentName)
+			assert.Equal(t, prefix+"libs", got.DepGraph.GetRootPkg().Info.Name)
 		}
 		assert.GreaterOrEqual(t, claims, 1, "the net45 project is claimed and left out")
 
-		plainErr := scan(t, root, options("", "net9.0"))
-		prefixedErr := scan(t, root, options(prefix, "net9.0"))
-		problems := errorResults(prefixedErr)
-		require.Len(t, problems, 1)
-		assert.Equal(t, prefix+"libs", problems[0].ProjectDescriptor.Identity.RootComponentName)
-		assert.Equal(t, errorResults(plainErr)[0].ProjectDescriptor.GetTargetFile(), problems[0].ProjectDescriptor.GetTargetFile())
-		assert.Equal(t, errorResults(plainErr)[0].ProcessedFiles, problems[0].ProcessedFiles)
+		plainErr := resultsByIdentity(t, scan(t, root, options("", "net9.0")))
+		prefixedErr := resultsByIdentity(t, scan(t, root, options(prefix, "net9.0")))
+		require.Len(t, prefixedErr, len(plainErr))
+
+		var problems int
+		for key, got := range prefixedErr {
+			base, ok := plainErr[key]
+			require.Truef(t, ok, "prefixed scan has no match for %q runtime %q failed=%t", key.file, key.runtime, key.failed)
+			require.NotNil(t, got.ResolverMetadata)
+			require.NotNil(t, base.ResolverMetadata)
+			assert.Equal(t, base.ResolverMetadata.NormalisedTargetFile, got.ResolverMetadata.NormalisedTargetFile)
+			assert.Equal(t, base.ProcessedFiles, got.ProcessedFiles)
+			if got.Error == nil {
+				continue
+			}
+			problems++
+			assert.Equal(t, prefix+"libs", got.ProjectDescriptor.Identity.RootComponentName)
+			assert.Equal(t, base.ProjectDescriptor.GetTargetFile(), got.ProjectDescriptor.GetTargetFile())
+		}
+		require.Equal(t, 1, problems, "a filter that matches nothing is one scan-level error")
 	})
 }
 
@@ -621,27 +650,34 @@ func TestPlugin_ProjectNamePrefixInSCMMode(t *testing.T) {
 	write(t, root, "services/web/Web.csproj", csprojNet45)
 	write(t, root, "services/web/packages.config", packagesConfigManifest)
 
-	plain := scan(t, root, allProjects())
-	prefixed := scan(t, root, allProjects().WithProjectNamePrefix(customerPrefix))
+	plain := resultsByIdentity(t, scan(t, root, allProjects()))
+	prefixed := resultsByIdentity(t, scan(t, root, allProjects().WithProjectNamePrefix(customerPrefix)))
 	cli := scan(t, root, allProjects().WithCLIProjectIdentity(true).WithProjectNamePrefix(customerPrefix))
 
+	require.NotEmpty(t, prefixed)
 	require.Len(t, prefixed, len(plain))
 	require.Len(t, cli, len(prefixed))
-	require.NotEmpty(t, prefixed)
+
+	scmFiles := map[string]struct{}{}
+	for key, got := range prefixed {
+		base, ok := plain[key]
+		require.Truef(t, ok, "prefixed scan has no match for %q runtime %q", key.file, key.runtime)
+		assert.Equal(t, customerPrefix+base.ProjectDescriptor.Identity.RootComponentName,
+			got.ProjectDescriptor.Identity.RootComponentName)
+		require.NotNil(t, got.DepGraph)
+		assert.Equal(t, got.ProjectDescriptor.Identity.RootComponentName, got.DepGraph.GetRootPkg().Info.Name)
+		assert.Equal(t, base.ProjectDescriptor.GetTargetFile(), got.ProjectDescriptor.GetTargetFile())
+		assert.Equal(t, base.ProcessedFiles, got.ProcessedFiles)
+		scmFiles[got.ProjectDescriptor.GetTargetFile()] = struct{}{}
+	}
+
 	for _, result := range cli {
 		assert.Equal(t, customerPrefix+"libs", result.ProjectDescriptor.Identity.RootComponentName,
 			"CLI mode still names every project after the scan root, then prefixes that")
-	}
-	for i := range prefixed {
-		assert.Equal(t, customerPrefix+plain[i].ProjectDescriptor.Identity.RootComponentName,
-			prefixed[i].ProjectDescriptor.Identity.RootComponentName)
-		if prefixed[i].DepGraph != nil {
-			assert.Equal(t, prefixed[i].ProjectDescriptor.Identity.RootComponentName, prefixed[i].DepGraph.GetRootPkg().Info.Name)
-		}
-		assert.Equal(t, plain[i].ProjectDescriptor.GetTargetFile(), prefixed[i].ProjectDescriptor.GetTargetFile())
-		assert.Equal(t, plain[i].ProcessedFiles, prefixed[i].ProcessedFiles)
-		assert.NotEqual(t, cli[i].ProjectDescriptor.GetTargetFile(), prefixed[i].ProjectDescriptor.GetTargetFile(),
-			"SCM still reports the project file; only the root name grows a prefix")
+		require.NotNil(t, result.DepGraph)
+		assert.Equal(t, customerPrefix+"libs", result.DepGraph.GetRootPkg().Info.Name)
+		_, shared := scmFiles[result.ProjectDescriptor.GetTargetFile()]
+		assert.False(t, shared, "SCM still reports the project file; CLI reports the manifest")
 	}
 
 	names := map[string]bool{}
@@ -710,6 +746,48 @@ func TestNewProjectNaming(t *testing.T) {
 		assert.Equal(t, "pre/root", prefixed.rootName(file, ""))
 		assert.Equal(t, "FromProjectJSON", prefixed.rootName(file, "FromProjectJSON"))
 	})
+}
+
+// resultIdentity matches one result from a scan to the same result from
+// another scan of the same tree. Discovery order is not part of it.
+//
+// A claim-only result has no project descriptor, so the file is the
+// normalised target file. A multi-target project shares that file across
+// frameworks, and a scan-level error can share it with the claim for the
+// project the error is attributed to, so the runtime and the failure are
+// part of the key too.
+type resultIdentity struct {
+	file    string
+	runtime string
+	failed  bool
+}
+
+func resultIdentityOf(result ecosystems.SCAResult) resultIdentity {
+	file := result.ProjectDescriptor.GetTargetFile()
+	if result.ResolverMetadata != nil && result.ResolverMetadata.NormalisedTargetFile != "" {
+		file = result.ResolverMetadata.NormalisedTargetFile
+	}
+
+	runtime := ""
+	if result.ProjectDescriptor.Identity.TargetRuntime != nil {
+		runtime = *result.ProjectDescriptor.Identity.TargetRuntime
+	}
+
+	return resultIdentity{file: file, runtime: runtime, failed: result.Error != nil}
+}
+
+func resultsByIdentity(t *testing.T, results []ecosystems.SCAResult) map[resultIdentity]ecosystems.SCAResult {
+	t.Helper()
+
+	out := make(map[resultIdentity]ecosystems.SCAResult, len(results))
+	for _, result := range results {
+		key := resultIdentityOf(result)
+		_, duplicate := out[key]
+		require.Falsef(t, duplicate, "two results share target file %q runtime %q failed=%t", key.file, key.runtime, key.failed)
+		out[key] = result
+	}
+
+	return out
 }
 
 func allProjects() *ecosystems.SCAPluginOptions {
