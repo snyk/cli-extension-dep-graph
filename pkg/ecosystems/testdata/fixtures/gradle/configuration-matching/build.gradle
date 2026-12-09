@@ -15,7 +15,7 @@ dependencies {
     runtimeOnly 'ch.qos.logback:logback-classic:1.2.12'
     
     // Compile dependencies  
-    compileOnly 'org.apache.commons:commons-lang3:3.14.0'
+    compileOnly 'org.apache.commons:commons-lang3:3.18.0'
     
     // Test dependencies
     testImplementation 'junit:junit:4.13.2'

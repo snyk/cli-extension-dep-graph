@@ -16,6 +16,6 @@ configurations {
 }
 
 dependencies {
-    implementation 'org.apache.commons:commons-lang3:3.14.0'
+    implementation 'org.apache.commons:commons-lang3:3.18.0'
     extraLibs 'commons-io:commons-io:2.16.1'
 }

@@ -14,10 +14,10 @@
           }
         },
         {
-          "id": "org.apache.commons:commons-lang3@3.14.0",
+          "id": "org.apache.commons:commons-lang3@3.18.0",
           "info": {
             "name": "org.apache.commons:commons-lang3",
-            "version": "3.14.0"
+            "version": "3.18.0"
           }
         },
         {
@@ -99,7 +99,7 @@
             "pkgId": "com.snyk.fixtures:dynamic-versions@1.0.0",
             "deps": [
               {
-                "nodeId": "org.apache.commons:commons-lang3@3.14.0"
+                "nodeId": "org.apache.commons:commons-lang3@3.18.0"
               },
               {
                 "nodeId": "com.google.guava:guava@31.1-jre"
@@ -116,8 +116,8 @@
             ]
           },
           {
-            "nodeId": "org.apache.commons:commons-lang3@3.14.0",
-            "pkgId": "org.apache.commons:commons-lang3@3.14.0",
+            "nodeId": "org.apache.commons:commons-lang3@3.18.0",
+            "pkgId": "org.apache.commons:commons-lang3@3.18.0",
             "deps": []
           },
           {

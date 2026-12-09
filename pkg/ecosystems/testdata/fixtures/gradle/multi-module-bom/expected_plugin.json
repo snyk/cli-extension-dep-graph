@@ -82,10 +82,10 @@
           }
         },
         {
-          "id": "org.apache.commons:commons-lang3@3.13.0",
+          "id": "org.apache.commons:commons-lang3@3.18.0",
           "info": {
             "name": "org.apache.commons:commons-lang3",
-            "version": "3.13.0"
+            "version": "3.18.0"
           }
         },
         {
@@ -130,7 +130,7 @@
                 "nodeId": "ch.qos.logback:logback-classic@1.4.11"
               },
               {
-                "nodeId": "org.apache.commons:commons-lang3@3.13.0"
+                "nodeId": "org.apache.commons:commons-lang3@3.18.0"
               },
               {
                 "nodeId": "commons-io:commons-io@2.14.0"
@@ -148,7 +148,7 @@
                 "nodeId": "org.slf4j:slf4j-bom@2.0.9"
               },
               {
-                "nodeId": "org.apache.commons:commons-lang3@3.13.0:constraint"
+                "nodeId": "org.apache.commons:commons-lang3@3.18.0:constraint"
               },
               {
                 "nodeId": "commons-io:commons-io@2.14.0:constraint"
@@ -197,8 +197,8 @@
             "deps": []
           },
           {
-            "nodeId": "org.apache.commons:commons-lang3@3.13.0:constraint",
-            "pkgId": "org.apache.commons:commons-lang3@3.13.0",
+            "nodeId": "org.apache.commons:commons-lang3@3.18.0:constraint",
+            "pkgId": "org.apache.commons:commons-lang3@3.18.0",
             "info": {
               "labels": {
                 "constraint": "true"
@@ -258,8 +258,8 @@
             "deps": []
           },
           {
-            "nodeId": "org.apache.commons:commons-lang3@3.13.0",
-            "pkgId": "org.apache.commons:commons-lang3@3.13.0",
+            "nodeId": "org.apache.commons:commons-lang3@3.18.0",
+            "pkgId": "org.apache.commons:commons-lang3@3.18.0",
             "deps": []
           },
           {
