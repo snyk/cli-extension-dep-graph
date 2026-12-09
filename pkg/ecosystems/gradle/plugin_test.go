@@ -396,6 +396,25 @@ func TestBuildExtraArgs(t *testing.T) {
 		assert.Equal(t, []string{"--init-script", validScript}, args)
 	})
 
+	t.Run("appends build tool args after the resolver's own, in order", func(t *testing.T) {
+		tf := "build.gradle"
+		opts := &ecosystems.SCAPluginOptions{
+			Global: ecosystems.GlobalOptions{
+				TargetFile:    &tf,
+				BuildToolArgs: []string{"--no-configure-on-demand", "-Dscan.tag.snyk", "-q"},
+			},
+			Gradle: ecosystems.GradleOptions{ConfigurationAttributes: "usage:java-runtime"},
+		}
+
+		args := buildExtraArgs("/project", opts)
+
+		assert.Equal(t, []string{
+			"-PsnykTargetBuildFile=/project/build.gradle",
+			"-PsnykConfAttr=usage:java-runtime",
+			"--no-configure-on-demand", "-Dscan.tag.snyk", "-q",
+		}, args)
+	})
+
 	t.Run("adds snykTargetBuildFile for relative target file", func(t *testing.T) {
 		tf := "app/build.gradle"
 		opts := &ecosystems.SCAPluginOptions{

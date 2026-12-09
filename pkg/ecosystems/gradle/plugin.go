@@ -86,7 +86,12 @@ func (p Plugin) BuildDepGraphsFromDir(
 		log = logger.Nop()
 	}
 
-	if err := ValidateOptions(dir, options); err != nil {
+	options, err := applyLegacyConfigurationArg(options)
+	if err != nil {
+		return fmt.Errorf("gradle: invalid options: %w", err)
+	}
+
+	if err = ValidateOptions(dir, options); err != nil {
 		return fmt.Errorf("gradle: invalid options: %w", err)
 	}
 
@@ -506,7 +511,8 @@ func buildExtraArgs(projectDir string, options *ecosystems.SCAPluginOptions) []s
 		args = append(args, "-PsnykConfAttr="+configAttrs)
 	}
 
-	return args
+	// Last, so a user argument wins over the resolver's (e.g. --daemon over --no-daemon).
+	return append(args, options.Global.BuildToolArgs...)
 }
 
 // isBuildFile reports whether path refers to a Gradle build file.
