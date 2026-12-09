@@ -250,6 +250,11 @@ func PrepareLegacyFlags(argument string, cfg configuration.Configuration, logger
 		logger.Print("NuGet packages-folder: ", file)
 	}
 
+	if prefix := cfg.GetString(workflow.FlagNugetProjectNamePrefix); prefix != "" {
+		cmdArgs = append(cmdArgs, "--project-name-prefix="+prefix)
+		logger.Print("NuGet project-name-prefix: ", prefix)
+	}
+
 	if cfg.GetBool(workflow.FlagYarnWorkspaces) {
 		cmdArgs = append(cmdArgs, "--yarn-workspaces")
 		logger.Print("Yarn Workspaces: true")
