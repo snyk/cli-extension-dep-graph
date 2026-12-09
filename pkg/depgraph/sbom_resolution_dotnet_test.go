@@ -446,6 +446,7 @@ func Test_buildPluginOptions_dotnetFlags(t *testing.T) {
 		assert.Empty(t, opts.Dotnet.TargetFramework, "every declared framework is reported")
 		assert.False(t, opts.Dotnet.AssetsProjectName, "the directory-derived name is kept")
 		assert.Empty(t, opts.Dotnet.PackagesFolder, "the resolver derives the location")
+		assert.Empty(t, opts.Dotnet.ProjectNamePrefix, "derived names are left unchanged")
 		assert.True(t, opts.Dotnet.CLIProjectIdentity, "projects the CLI already monitors keep their identity")
 	})
 
@@ -453,12 +454,16 @@ func Test_buildPluginOptions_dotnetFlags(t *testing.T) {
 		config := configuration.New()
 		config.Set(workflow.FlagDotnetTargetFramework, "net8.0")
 		config.Set(workflow.FlagNugetAssetsProjectName, true)
+		// Spaces are part of the prefix. snyk-nuget-plugin concatenates the
+		// string it was given and trims nothing.
+		config.Set(workflow.FlagNugetProjectNamePrefix, " pexip/mcu/dotnet/ ")
 
 		opts, err := buildPluginOptions(config)
 		require.NoError(t, err)
 
 		assert.Equal(t, "net8.0", opts.Dotnet.TargetFramework)
 		assert.True(t, opts.Dotnet.AssetsProjectName)
+		assert.Equal(t, " pexip/mcu/dotnet/ ", opts.Dotnet.ProjectNamePrefix)
 	})
 
 	// A moniker is not a path, so unlike --packages-folder it must survive
