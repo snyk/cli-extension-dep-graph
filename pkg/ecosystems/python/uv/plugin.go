@@ -23,6 +23,11 @@ import (
 
 const PluginName = "uv"
 
+// logFieldLockFile is the logger key for the lockfile a message is about.
+// The literal is used from more than one file. goconst reports a single
+// occurrence, so a nolint on one call does not cover the others.
+const logFieldLockFile = "lockFile"
+
 type Plugin struct {
 	client          Client
 	converter       conversion.SBOMConverter
@@ -98,11 +103,11 @@ func (p Plugin) BuildDepGraphsFromDir(
 	for _, file := range files {
 		lockFilePath := file.RelPath // e.g., "uv.lock" or "project1/uv.lock"
 		lockFileDir := filepath.Dir(lockFilePath)
-		log.Info(ctx, "Building dependency graph", logger.Attr("lockFile", lockFilePath))
+		log.Info(ctx, "Building dependency graph", logger.Attr(logFieldLockFile, lockFilePath))
 
 		sbom, err := p.client.ExportSBOM(filepath.Dir(file.Path), options)
 		if err != nil {
-			log.Error(ctx, "Failed to build dependency graph", logger.Attr("lockFile", lockFilePath), logger.Err(err))
+			log.Error(ctx, "Failed to build dependency graph", logger.Attr(logFieldLockFile, lockFilePath), logger.Err(err))
 			wrappedErr := fmt.Errorf("failed to build dependency graph for %s: %w", lockFilePath, err)
 
 			if emitErr := onGraph(scaecosystems.SCAResult{
@@ -160,7 +165,7 @@ func (p Plugin) buildResults(
 
 	if !options.Global.AllProjects && !options.Global.ForceIncludeWorkspacePackages &&
 		workspaceMember == "" && !hasProjectRoot(parsedSbom) {
-		log.Info(ctx, "No root project found in SBOM", logger.Attr("lockFile", lockFilePath))
+		log.Info(ctx, "No root project found in SBOM", logger.Attr(logFieldLockFile, lockFilePath))
 		noRootErr := ecosystems.NewUvNoProjectRootError(
 			"Found uv workspace with no root project. To scan all workspace members use the --all-projects flag.",
 		)
@@ -191,7 +196,7 @@ func (p Plugin) buildResults(
 	if workspaceMember != "" {
 		depGraphs = filterDepGraphsByName(depGraphs, workspaceMember)
 		if len(depGraphs) == 0 {
-			log.Info(ctx, "Workspace package not found", logger.Attr("workspacePackage", workspaceMember), logger.Attr("lockFile", lockFilePath))
+			log.Info(ctx, "Workspace package not found", logger.Attr("workspacePackage", workspaceMember), logger.Attr(logFieldLockFile, lockFilePath))
 			return 1, onGraph(workspacePackageNotFoundResult(workspaceMember, lockFilePath, scan.versionBuildInfo))
 		}
 	}
