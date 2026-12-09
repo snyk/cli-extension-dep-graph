@@ -42,6 +42,8 @@ func getFlagSet() *pflag.FlagSet {
 	flagSet.Bool(workflow.FlagNugetAssetsProjectName, false,
 		"When you are monitoring a .NET project using NuGet PackageReference uses the project name in project.assets.json if found.")
 	flagSet.String(workflow.FlagNugetPkgsFolder, "", "Specify a custom path to the packages folder when using NuGet.")
+	flagSet.String(workflow.FlagNugetProjectNamePrefix, "", "When monitoring a .NET project, use this option to add a custom prefix "+
+		"to the name of files inside a project along with any desired separators.")
 	flagSet.Int(workflow.FlagUnmanagedMaxDepth, 0, "Specify the maximum level of archive extraction for unmanaged scanning.")
 	flagSet.Bool(workflow.FlagIncludeProvenance, false, "Include checksums in purl to support package provenance.")
 	flagSet.Bool(workflow.FlagIncludeComponentMetadata, false, "Include component metadata (e.g. hashes, distribution URLs) as node labels.")
