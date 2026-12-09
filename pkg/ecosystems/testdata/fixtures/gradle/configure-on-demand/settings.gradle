@@ -1,0 +1,4 @@
+rootProject.name = 'configure-on-demand'
+
+include 'a'
+include 'b'
