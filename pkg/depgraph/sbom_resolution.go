@@ -247,6 +247,13 @@ func buildPluginOptions(config configuration.Configuration) (*ecosystems.SCAPlug
 		opts = opts.WithDotnetTargetFramework(targetFramework)
 	}
 
+	// Not a path either. snyk-nuget-plugin concatenates this onto the derived
+	// project name and trims nothing, so a leading space or a slash the caller
+	// included has to survive.
+	if prefix := config.GetString(workflow.FlagNugetProjectNamePrefix); prefix != "" {
+		opts = opts.WithProjectNamePrefix(prefix)
+	}
+
 	snykArgs, buildToolArgs := argparser.SplitDoubleDash(config.GetStringSlice(configuration.RAW_CMD_ARGS))
 	opts = opts.WithBuildToolArgs(buildToolArgs)
 	if config.GetBool(orchestrator.FlagNewGradleResolver.Key) {
