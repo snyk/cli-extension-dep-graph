@@ -40,7 +40,14 @@ type GlobalOptions struct {
 	// ParseDetectionDepth rather than by the argparser so that both entry
 	// points share one validation rule.
 	DetectionDepth int
-	RawFlags       []string
+	// RawFlags is the command line NewPluginOptionsFromRawFlags was given,
+	// unsplit: it includes "--" and the BuildToolArgs after it, so do not parse
+	// it for Snyk flags. The CLI's own sbom_resolution path does not set it.
+	RawFlags []string
+	// BuildToolArgs are the arguments after the first "--" on the command line.
+	// A plugin that forwards them to its build tool decides where they go and
+	// which ones to reject.
+	BuildToolArgs []string
 }
 
 // CommaSeparatedString is a custom type that parses comma-separated values.
@@ -161,6 +168,15 @@ type DotnetOptions struct {
 	// after its directory, which SCM imports depend on. Not a CLI flag: the
 	// CLI entry points set it.
 	CLIProjectIdentity bool
+
+	// ProjectNamePrefix is prepended to a derived .NET project name, the way
+	// snyk-nuget-plugin v4.7.0 getRootName does: the string is concatenated as
+	// given, with no separator added and nothing trimmed, so a caller who
+	// wants "group/name" puts the slash in the prefix. Empty (the default)
+	// leaves every name unchanged. A name the manifest recorded
+	// (--assets-project-name, or project.json restore.projectName) is not
+	// prefixed; it already distinguishes the project.
+	ProjectNamePrefix string `arg:"--project-name-prefix"`
 }
 
 func NewPluginOptions() *SCAPluginOptions {
@@ -186,11 +202,13 @@ func NewPluginOptionsFromRawFlags(rawFlags []string) (*SCAPluginOptions, error) 
 		DetectionDepthRaw *string `arg:"--detection-depth"`
 	}
 
-	if err := argparser.Parse(rawFlags, &args); err != nil {
+	snykFlags, buildToolArgs := argparser.SplitDoubleDash(rawFlags)
+	if err := argparser.Parse(snykFlags, &args); err != nil {
 		return nil, fmt.Errorf("failed to parse raw flags: %w", err)
 	}
 
 	args.RawFlags = rawFlags
+	args.BuildToolArgs = buildToolArgs
 	args.CLIProjectIdentity = true
 
 	if args.DetectionDepthRaw != nil {
@@ -238,6 +256,11 @@ func (o *SCAPluginOptions) WithIncludeDev(includeDev bool) *SCAPluginOptions {
 
 func (o *SCAPluginOptions) WithRawFlags(rawflags string) *SCAPluginOptions {
 	o.Global.RawFlags = append(o.Global.RawFlags, rawflags)
+	return o
+}
+
+func (o *SCAPluginOptions) WithBuildToolArgs(args []string) *SCAPluginOptions {
+	o.Global.BuildToolArgs = append([]string(nil), args...)
 	return o
 }
 
@@ -396,5 +419,12 @@ func (o *SCAPluginOptions) WithAssetsProjectName(assetsProjectName bool) *SCAPlu
 // gave them. See DotnetOptions.CLIProjectIdentity.
 func (o *SCAPluginOptions) WithCLIProjectIdentity(cliProjectIdentity bool) *SCAPluginOptions {
 	o.Dotnet.CLIProjectIdentity = cliProjectIdentity
+	return o
+}
+
+// WithProjectNamePrefix prepends prefix to derived .NET project names.
+// See DotnetOptions.ProjectNamePrefix. An empty prefix leaves names unchanged.
+func (o *SCAPluginOptions) WithProjectNamePrefix(prefix string) *SCAPluginOptions {
+	o.Dotnet.ProjectNamePrefix = prefix
 	return o
 }

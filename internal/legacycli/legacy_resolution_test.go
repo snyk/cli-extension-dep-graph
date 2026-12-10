@@ -185,6 +185,11 @@ func Test_LegacyResolution(t *testing.T) {
 			expected: "--packages-folder=../packages",
 		},
 		{
+			key:      workflow.FlagNugetProjectNamePrefix,
+			value:    "my-group/",
+			expected: "--project-name-prefix=my-group/",
+		},
+		{
 			key:      workflow.FlagUnmanagedMaxDepth,
 			value:    "42",
 			expected: "--max-depth=42",

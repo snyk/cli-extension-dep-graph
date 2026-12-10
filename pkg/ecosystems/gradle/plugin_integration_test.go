@@ -188,6 +188,14 @@ func pluginTestCases() map[string]PluginTestCase {
 			Options:      ecosystems.NewPluginOptions().WithGradleConfigurationMatching("^runtimeClasspath$"),
 			ExpectedFile: "expected_plugin_exact_runtime.json",
 		},
+		// Legacy --configuration after -- selects the same single configuration.
+		"configuration_legacy_pass_through": {
+			Fixture: "configuration-matching",
+			Options: ecosystems.NewPluginOptions().
+				WithGradleConfigurationMatching("(?i)test.*").
+				WithBuildToolArgs([]string{"--configuration", "runtimeClasspath"}),
+			ExpectedFile: "expected_plugin_exact_runtime.json",
+		},
 		// Exercises --configuration-attributes flag functionality using a fixture with dependencies
 		// in multiple configurations. Standard Java plugin sets attributes like org.gradle.usage
 		// on configurations. This validates attribute-based filtering works correctly.
@@ -766,5 +774,50 @@ func substituteWildcards(v any, nameToVersion map[string]string) {
 		for _, item := range node {
 			substituteWildcards(item, nameToVersion)
 		}
+	}
+}
+
+// TestPlugin_BuildToolArgs runs a build with configure-on-demand enabled,
+// under which the init script's task is not found unless the user opts out
+// with an argument after --.
+func TestPlugin_BuildToolArgs(t *testing.T) {
+	absFixture, err := filepath.Abs(filepath.Join(fixturesRoot, "configure-on-demand"))
+	require.NoError(t, err)
+
+	run := func(t *testing.T, buildToolArgs ...string) []ecosystems.SCAResult {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+
+		results, err := scatest.Run(ctx, NewGradlePlugin(), logger.Nop(), absFixture,
+			ecosystems.NewPluginOptions().WithBuildToolArgs(buildToolArgs))
+		require.NoError(t, err)
+		require.NotEmpty(t, results)
+		return results
+	}
+
+	t.Run("fails under configure-on-demand without pass-through", func(t *testing.T) {
+		results := run(t)
+
+		require.Len(t, results, 1)
+		require.Error(t, results[0].Error)
+		assert.Contains(t, results[0].Error.Error(), "snykDependencyGraph")
+	})
+
+	for _, tt := range []struct {
+		name string
+		args []string
+	}{
+		{"passes with --no-configure-on-demand", []string{"--no-configure-on-demand"}},
+		{"marker survives -q", []string{"--no-configure-on-demand", "-q"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			results := run(t, tt.args...)
+
+			for _, r := range results {
+				require.NoError(t, r.Error)
+				require.NotNil(t, r.DepGraph)
+			}
+		})
 	}
 }

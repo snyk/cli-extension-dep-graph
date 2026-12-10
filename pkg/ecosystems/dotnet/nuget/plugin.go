@@ -232,6 +232,10 @@ type projectNaming struct {
 	// cliTargetFile is --file exactly as given, which the legacy CLI reported
 	// unnormalized.
 	cliTargetFile string
+	// prefix is --project-name-prefix. Empty leaves names unchanged. It is
+	// stored even when CLI identity is off: SCM mode derives a different name,
+	// but the prefix still applies to that name when the caller set one.
+	prefix string
 }
 
 // cliLastResortRootName is snyk-nuget-plugin's name for a project when neither
@@ -239,11 +243,15 @@ type projectNaming struct {
 const cliLastResortRootName = "root"
 
 func newProjectNaming(dir string, options *ecosystems.SCAPluginOptions) projectNaming {
+	// The prefix is independent of which identity convention is in use. SCM
+	// imports leave it empty, so their names stay the directory names they
+	// already monitor.
+	naming := projectNaming{prefix: options.Dotnet.ProjectNamePrefix}
 	if !options.Dotnet.CLIProjectIdentity {
-		return projectNaming{}
+		return naming
 	}
 
-	naming := projectNaming{cli: true}
+	naming.cli = true
 	if base := filepath.Base(dir); base != string(filepath.Separator) {
 		naming.cliRootName = base
 	}
@@ -255,18 +263,36 @@ func newProjectNaming(dir string, options *ecosystems.SCAPluginOptions) projectN
 }
 
 // rootName names a project. A name the manifest recorded wins over any derived
-// from the scan.
+// from the scan, and is not prefixed: --assets-project-name and project.json
+// restore.projectName are already the project's own name. A derived name is
+// prefixed the way snyk-nuget-plugin v4.7.0 getRootName does, by concatenation
+// alone.
 func (n projectNaming) rootName(file discovery.FindResult, recorded string) string {
 	if recorded != "" {
 		return recorded
 	}
 
+	return n.prefix + n.derivedName(file)
+}
+
+// derivedName is the project name before --project-name-prefix.
+//
+// CLI mode uses the scan root's base name, then the manifest's directory
+// (stepping over obj/), then "root" — snyk-nuget-plugin's getRootName. SCM
+// mode uses the manifest's directory, which is what imports already monitor.
+//
+// filepath.Base of the filesystem root is the separator itself. Node's
+// path.basename("/") is empty, and getRootName turns that into "root". CLI
+// mode does the same. SCM mode keeps the separator when no prefix is set,
+// because a project already monitored as "/" must not be duplicated. A prefix
+// starts a new name, so it is applied to "root" rather than to the separator.
+func (n projectNaming) derivedName(file discovery.FindResult) string {
 	if n.cliRootName != "" {
 		return n.cliRootName
 	}
 
 	name := rootComponentName(file)
-	if n.cli && name == string(filepath.Separator) {
+	if name == string(filepath.Separator) && (n.cli || n.prefix != "") {
 		return cliLastResortRootName
 	}
 
@@ -514,18 +540,18 @@ func (p Plugin) discoverTargetFiles(
 	dir string,
 	options *ecosystems.SCAPluginOptions,
 ) ([]discovery.FindResult, error) {
+	var (
+		files []discovery.FindResult
+		err   error
+	)
+
 	switch {
 	case options.Global.TargetFile != nil:
 		if !isSupportedTargetFile(*options.Global.TargetFile) {
 			return nil, nil
 		}
 
-		files, err := discovery.FindFiles(ctx, log, dir, discovery.WithTargetFile(*options.Global.TargetFile))
-		if err != nil {
-			return nil, fmt.Errorf("discovering .NET target files: %w", err)
-		}
-
-		return files, nil
+		files, err = discovery.FindFiles(ctx, log, dir, discovery.WithTargetFile(*options.Global.TargetFile))
 
 	case options.Global.AllProjects:
 		// WithCommonExcludes matches the CLI's own ignoreFolders. It does not
@@ -543,18 +569,26 @@ func (p Plugin) discoverTargetFiles(
 			findOpts = append(findOpts, discovery.WithExcludes(options.Global.ExcludePaths...))
 		}
 
-		files, err := discovery.FindFiles(ctx, log, dir, findOpts...)
-		if err != nil {
-			return nil, fmt.Errorf("discovering .NET target files: %w", err)
-		}
-
-		return files, nil
+		files, err = discovery.FindFiles(ctx, log, dir, findOpts...)
 
 	default:
 		// Check the root directory only; return empty (not an error) when it
-		// holds no .NET target file.
+		// holds no .NET target file. Precedence order is already fixed.
 		return rootTargetFiles(dir)
 	}
+
+	if err != nil {
+		return nil, fmt.Errorf("discovering .NET target files: %w", err)
+	}
+
+	// FindFiles dedupes into a map, so the slice follows map iteration.
+	// A scan that matches nothing attributes its error to the first
+	// project declined, and that file has to be the same on every run.
+	slices.SortFunc(files, func(a, b discovery.FindResult) int {
+		return strings.Compare(a.RelPath, b.RelPath)
+	})
+
+	return files, nil
 }
 
 // rootTargetFiles returns the one manifest a single-project scan of dir

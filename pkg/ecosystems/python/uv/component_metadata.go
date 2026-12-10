@@ -68,7 +68,7 @@ func labelComponents(ctx context.Context, log logger.Logger, sbom Sbom, graphs [
 	index, err := componentLabelIndex(sbom)
 	if err != nil {
 		log.Info(ctx, "Leaving uv packages without component metadata",
-			logger.Attr("lockFile", lockFilePath), logger.Err(err)) //nolint:goconst // logger key, not worth a constant
+			logger.Attr(logFieldLockFile, lockFilePath), logger.Err(err))
 		return
 	}
 	for _, dg := range graphs {

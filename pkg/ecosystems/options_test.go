@@ -504,6 +504,64 @@ func TestWithAssetsProjectName(t *testing.T) {
 	assert.False(t, opts.WithAssetsProjectName(false).Dotnet.AssetsProjectName)
 }
 
+// snyk-nuget-plugin concatenates --project-name-prefix as given. The value is
+// not a path and is not trimmed, and it must not be confused with --project-name.
+func TestNewPluginOptionsFromRawFlags_ProjectNamePrefix(t *testing.T) {
+	const prefix = "pexip/mcu/dotnet/"
+
+	tests := []struct {
+		name     string
+		rawFlags []string
+	}{
+		{name: "equals syntax", rawFlags: []string{"--project-name-prefix=" + prefix}},
+		{name: "space separated", rawFlags: []string{"--project-name-prefix", prefix}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			opts, err := NewPluginOptionsFromRawFlags(tt.rawFlags)
+			assert.NoError(t, err)
+			assert.Equal(t, prefix, opts.Dotnet.ProjectNamePrefix)
+			assert.Nil(t, opts.Global.ProjectName, "--project-name is a different flag")
+		})
+	}
+
+	t.Run("absent", func(t *testing.T) {
+		opts, err := NewPluginOptionsFromRawFlags([]string{})
+		assert.NoError(t, err)
+		assert.Empty(t, opts.Dotnet.ProjectNamePrefix)
+	})
+
+	t.Run("not trimmed", func(t *testing.T) {
+		opts, err := NewPluginOptionsFromRawFlags([]string{"--project-name-prefix= pexip/mcu/dotnet/ "})
+		assert.NoError(t, err)
+		assert.Equal(t, " pexip/mcu/dotnet/ ", opts.Dotnet.ProjectNamePrefix)
+	})
+
+	t.Run("does not steal --project-name", func(t *testing.T) {
+		opts, err := NewPluginOptionsFromRawFlags([]string{"--project-name=libs", "--project-name-prefix=" + prefix})
+		assert.NoError(t, err)
+		assert.Equal(t, prefix, opts.Dotnet.ProjectNamePrefix)
+		require.NotNil(t, opts.Global.ProjectName)
+		assert.Equal(t, "libs", *opts.Global.ProjectName)
+
+		opts, err = NewPluginOptionsFromRawFlags([]string{"--project-name=libs"})
+		assert.NoError(t, err)
+		assert.Empty(t, opts.Dotnet.ProjectNamePrefix, "naming a project does not invent a prefix")
+		require.NotNil(t, opts.Global.ProjectName)
+		assert.Equal(t, "libs", *opts.Global.ProjectName)
+	})
+}
+
+func TestWithProjectNamePrefix(t *testing.T) {
+	opts := NewPluginOptions()
+	assert.Empty(t, opts.Dotnet.ProjectNamePrefix)
+
+	assert.Equal(t, "pexip/mcu/dotnet/", opts.WithProjectNamePrefix("pexip/mcu/dotnet/").Dotnet.ProjectNamePrefix)
+	assert.Equal(t, " pre ", opts.WithProjectNamePrefix(" pre ").Dotnet.ProjectNamePrefix)
+	assert.Empty(t, opts.WithProjectNamePrefix("").Dotnet.ProjectNamePrefix)
+}
+
 func TestCLIProjectIdentity(t *testing.T) {
 	assert.False(t, NewPluginOptions().Dotnet.CLIProjectIdentity,
 		"SCM imports build their options this way and keep the SCM identity")
@@ -531,4 +589,58 @@ func TestNewPluginOptionsFromRawFlags_TargetFile(t *testing.T) {
 func TestWithIncludeComponentMetadata(t *testing.T) {
 	assert.True(t, NewPluginOptions().WithIncludeComponentMetadata(true).Global.IncludeComponentMetadata)
 	assert.False(t, NewPluginOptions().WithIncludeComponentMetadata(false).Global.IncludeComponentMetadata)
+}
+
+func TestNewPluginOptionsFromRawFlags_BuildToolArgs(t *testing.T) {
+	tests := []struct {
+		name     string
+		rawFlags []string
+		want     []string
+	}{
+		{name: "no double dash", rawFlags: []string{"--dev"}, want: nil},
+		{
+			name:     "tail after double dash",
+			rawFlags: []string{"--dev", "--", "-Dscan.tag.snyk", "--no-configure-on-demand"},
+			want:     []string{"-Dscan.tag.snyk", "--no-configure-on-demand"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := NewPluginOptionsFromRawFlags(tt.rawFlags)
+
+			require.NoError(t, err)
+			assert.True(t, got.Global.IncludeDev)
+			assert.Equal(t, tt.want, got.Global.BuildToolArgs)
+		})
+	}
+}
+
+func TestNewPluginOptionsFromRawFlags_SnykFlagAfterDoubleDashNotParsed(t *testing.T) {
+	got, err := NewPluginOptionsFromRawFlags([]string{"--", "--init-script", "x.gradle"})
+
+	require.NoError(t, err)
+	assert.Empty(t, got.Gradle.InitScript)
+	assert.Equal(t, []string{"--init-script", "x.gradle"}, got.Global.BuildToolArgs)
+}
+
+func TestWithBuildToolArgs(t *testing.T) {
+	args := []string{"-q"}
+	opts := NewPluginOptions().WithBuildToolArgs(args)
+	args[0] = "mutated"
+
+	assert.Equal(t, []string{"-q"}, opts.Global.BuildToolArgs)
+}
+
+func TestNewPluginOptionsFromRawFlags_ValueFlagBeforeDoubleDash(t *testing.T) {
+	_, err := NewPluginOptionsFromRawFlags([]string{"--file", "--", "-q"})
+
+	require.ErrorContains(t, err, "--file requires a value")
+}
+
+func TestNewPluginOptionsFromRawFlags_TrailingDoubleDash(t *testing.T) {
+	got, err := NewPluginOptionsFromRawFlags([]string{"--dev", "--"})
+
+	require.NoError(t, err)
+	assert.Nil(t, got.Global.BuildToolArgs, "must match WithBuildToolArgs, which buildPluginOptions uses")
 }

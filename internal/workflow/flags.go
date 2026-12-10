@@ -32,6 +32,7 @@ const (
 	FlagSwiftCleanupBuildDir          = "swift-cleanup-build-dir"
 	FlagNugetAssetsProjectName        = "assets-project-name"
 	FlagNugetPkgsFolder               = "packages-folder"
+	FlagNugetProjectNamePrefix        = "project-name-prefix"
 	FlagUnmanagedMaxDepth             = "max-depth"
 	FlagIncludeProvenance             = "include-provenance"
 	FlagIncludeComponentMetadata      = configkeys.IncludeComponentMetadata

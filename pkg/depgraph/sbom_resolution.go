@@ -247,13 +247,21 @@ func buildPluginOptions(config configuration.Configuration) (*ecosystems.SCAPlug
 		opts = opts.WithDotnetTargetFramework(targetFramework)
 	}
 
-	raw := config.GetStringSlice(configuration.RAW_CMD_ARGS)
+	// Not a path either. snyk-nuget-plugin concatenates this onto the derived
+	// project name and trims nothing, so a leading space or a slash the caller
+	// included has to survive.
+	if prefix := config.GetString(workflow.FlagNugetProjectNamePrefix); prefix != "" {
+		opts = opts.WithProjectNamePrefix(prefix)
+	}
+
+	snykArgs, buildToolArgs := argparser.SplitDoubleDash(config.GetStringSlice(configuration.RAW_CMD_ARGS))
+	opts = opts.WithBuildToolArgs(buildToolArgs)
 	if config.GetBool(orchestrator.FlagNewGradleResolver.Key) {
 		var args struct {
 			ecosystems.GradleOptions
 			IncludeProvenance bool `arg:"--include-provenance"`
 		}
-		if err := argparser.Parse(raw, &args); err != nil {
+		if err := argparser.Parse(snykArgs, &args); err != nil {
 			return nil, fmt.Errorf("building Gradle plugin options: %w", err)
 		}
 		opts.Gradle = args.GradleOptions
@@ -275,7 +283,7 @@ func buildPluginOptions(config configuration.Configuration) (*ecosystems.SCAPlug
 		}
 	}
 	if config.GetBool(orchestrator.FlagBazelResolver.Key) {
-		if err := argparser.Parse(raw, &opts.Bazel); err != nil {
+		if err := argparser.Parse(snykArgs, &opts.Bazel); err != nil {
 			return nil, fmt.Errorf("building Bazel plugin options: %w", err)
 		}
 	}
