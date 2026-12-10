@@ -1,6 +1,6 @@
 {
   "dependencies": {
-    "Newtonsoft.Json": "8.0.3",
+    "Newtonsoft.Json": "13.0.1",
     "WebActivatorEx": "2.1.0"
   },
   "frameworks": {
