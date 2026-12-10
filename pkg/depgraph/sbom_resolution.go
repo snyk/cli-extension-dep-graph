@@ -20,6 +20,7 @@ import (
 	"github.com/snyk/cli-extension-dep-graph/v2/internal/remoteconv"
 	"github.com/snyk/cli-extension-dep-graph/v2/internal/snykclient"
 	"github.com/snyk/cli-extension-dep-graph/v2/internal/workflow"
+	"github.com/snyk/cli-extension-dep-graph/v2/pkg/configkeys"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/argparser"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/legacy"
@@ -67,9 +68,31 @@ func buildSCAPlugins(
 	}
 	return []ecosystems.SCAPlugin{
 		registry.NativePlugin(),
-		uv.NewPlugin(uv.NewClient(), converter, remoteRepoURL),
-		legacy.NewPlugin(ctx),
+		uv.NewPlugin(uv.NewClient(), converter, remoteRepoURL, uv.WithVersionObserver(reportUvVersion(ctx))),
+		newLegacyPlugin(ctx),
 	}, nil
+}
+
+// analyticsExtensionUvVersion is a CLI analytics field, kept apart from the
+// resolver metadata key so changing one doesn't change the other.
+const analyticsExtensionUvVersion = "uvVersion"
+
+// reportUvVersion adds the uv version to CLI analytics, skipping a missing sink.
+func reportUvVersion(ctx gafworkflow.InvocationContext) func(string) {
+	return func(version string) {
+		if a := ctx.GetAnalytics(); a != nil {
+			a.AddExtensionStringValue(analyticsExtensionUvVersion, version)
+		}
+	}
+}
+
+// newLegacyPlugin builds the legacy fallback in the graph mode the caller asked for.
+func newLegacyPlugin(ctx gafworkflow.InvocationContext) *legacy.Resolver {
+	mode := legacy.GraphModeEffectiveWithErrors
+	if ctx.GetConfiguration().GetBool(configkeys.KeepCallerGraphMode) {
+		mode = legacy.GraphModeCaller
+	}
+	return legacy.NewPlugin(ctx, legacy.WithGraphMode(mode))
 }
 
 const errMsgNoSupportedProjects = "no supported projects detected"
@@ -195,6 +218,7 @@ func buildPluginOptions(config configuration.Configuration) (*ecosystems.SCAPlug
 		WithFailFast(config.GetBool(workflow.FlagFailFast)).
 		WithForceSingleGraph(config.GetBool(workflow.FlagForceSingleGraph)).
 		WithAssetsProjectName(config.GetBool(workflow.FlagNugetAssetsProjectName)).
+		WithIncludeComponentMetadata(config.GetBool(workflow.FlagIncludeComponentMetadata)).
 		WithCLIProjectIdentity(true)
 
 	if targetFile := config.GetString(workflow.FlagFile); targetFile != "" {
@@ -223,13 +247,21 @@ func buildPluginOptions(config configuration.Configuration) (*ecosystems.SCAPlug
 		opts = opts.WithDotnetTargetFramework(targetFramework)
 	}
 
-	raw := config.GetStringSlice(configuration.RAW_CMD_ARGS)
+	// Not a path either. snyk-nuget-plugin concatenates this onto the derived
+	// project name and trims nothing, so a leading space or a slash the caller
+	// included has to survive.
+	if prefix := config.GetString(workflow.FlagNugetProjectNamePrefix); prefix != "" {
+		opts = opts.WithProjectNamePrefix(prefix)
+	}
+
+	snykArgs, buildToolArgs := argparser.SplitDoubleDash(config.GetStringSlice(configuration.RAW_CMD_ARGS))
+	opts = opts.WithBuildToolArgs(buildToolArgs)
 	if config.GetBool(orchestrator.FlagNewGradleResolver.Key) {
 		var args struct {
 			ecosystems.GradleOptions
 			IncludeProvenance bool `arg:"--include-provenance"`
 		}
-		if err := argparser.Parse(raw, &args); err != nil {
+		if err := argparser.Parse(snykArgs, &args); err != nil {
 			return nil, fmt.Errorf("building Gradle plugin options: %w", err)
 		}
 		opts.Gradle = args.GradleOptions
@@ -251,7 +283,7 @@ func buildPluginOptions(config configuration.Configuration) (*ecosystems.SCAPlug
 		}
 	}
 	if config.GetBool(orchestrator.FlagBazelResolver.Key) {
-		if err := argparser.Parse(raw, &opts.Bazel); err != nil {
+		if err := argparser.Parse(snykArgs, &opts.Bazel); err != nil {
 			return nil, fmt.Errorf("building Bazel plugin options: %w", err)
 		}
 	}

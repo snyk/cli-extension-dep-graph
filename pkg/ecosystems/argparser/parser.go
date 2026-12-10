@@ -54,6 +54,20 @@ import (
 
 const errRequiresValue = "%s requires a value"
 
+const doubleDash = "--"
+
+// SplitDoubleDash splits rawFlags at the first "--". The tail is a copy, nil
+// when empty; any later "--" stays in it. Appending to before never writes
+// into rawFlags.
+func SplitDoubleDash(rawFlags []string) (before, after []string) {
+	for i, flag := range rawFlags {
+		if flag == doubleDash {
+			return rawFlags[:i:i], append([]string(nil), rawFlags[i+1:]...)
+		}
+	}
+	return rawFlags[:len(rawFlags):len(rawFlags)], nil
+}
+
 // Parse parses command line flags into a struct using arg tags.
 // Unknown flags are silently ignored.
 func Parse(rawFlags []string, dest interface{}) error { //nolint:gocyclo // Complexity is acceptable for a parser function

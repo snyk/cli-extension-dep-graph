@@ -354,6 +354,27 @@ To add support for a new ecosystem:
    }
    ```
 
+5. **Forward arguments after `--`** (if the plugin runs a build tool): see [Arguments after `--`](#arguments-after---).
+
+## Arguments after `--`
+
+`snyk test [flags] -- <args>` passes `<args>` to the build tool a resolver runs, as the legacy plugins do. Snyk stops parsing its own flags at the first `--`, so `-- --init-script x.gradle` reaches the build tool rather than setting Snyk's `--init-script`.
+
+```
+snyk test -- --no-configure-on-demand -Dscan.tag.snyk
+```
+
+| Ecosystem | Honours `-- <args>` | Details |
+|-----------|---------------------|---------|
+| Gradle | Yes, with the new Gradle resolver (feature flag `internal-new-gradle-resolver`); the legacy resolver behaves as before | [Placement, caveats and legacy `--configuration`](./gradle/README.md#arguments-after---) |
+| Python, JS, Cargo, .NET, Bazel | Not yet | The arguments are ignored, without a warning |
+
+Update this table when an ecosystem starts consuming the arguments.
+
+### Consuming them in a plugin
+
+Both option builders, `NewPluginOptionsFromRawFlags` (`pkg/ecosystems/options.go`) and `buildPluginOptions` (`pkg/depgraph/sbom_resolution.go`), put the arguments after the first `--` on `options.Global.BuildToolArgs`. It is nil when there is no `--`, or nothing after it. Each plugin decides where the arguments go in its invocation, relative to its own. The Gradle plugin appends them unchecked, as legacy does; see `buildExtraArgs` in the [Gradle plugin](./gradle/).
+
 ## Design Principles
 
 1. **Single Responsibility**: Each plugin focuses only on its ecosystem

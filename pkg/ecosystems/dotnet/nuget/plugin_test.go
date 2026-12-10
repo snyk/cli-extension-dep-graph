@@ -442,6 +442,19 @@ func TestPlugin_UnusableAssetsFileIsLeftToLegacy(t *testing.T) {
 		"no project section": `{"version":3,"targets":{"net8.0":{}}}`,
 		"no frameworks":      `{"version":3,"targets":{"net8.0":{}},"project":{"version":"1.0.0"}}`,
 		"no targets":         `{"version":3,"project":{"frameworks":{"net8.0":{}}}}`,
+		// A classic project restores every declared alias against its own
+		// framework, so the key repeats and one alias's packages are lost.
+		"fewer frameworks restored than declared": `{
+		  "version": 3,
+		  "targets": { ".NETFramework,Version=v4.0": {} },
+		  "project": {
+		    "restore": { "originalTargetFrameworks": [ "netcoreapp1.1", "netcoreapp1.2" ] },
+		    "frameworks": {
+		      "net40": { "targetAlias": "netcoreapp1.1" },
+		      "net40": { "targetAlias": "netcoreapp1.2" }
+		    }
+		  }
+		}`,
 	}
 
 	for name, content := range tests {
@@ -1119,6 +1132,57 @@ func TestPlugin_TargetFrameworkNotDeclaredIsReported(t *testing.T) {
 	assert.Contains(t, detail, "net9.0")
 	assert.Contains(t, detail, "net6.0", "the frameworks the scan found are named, so the flag can be corrected")
 	assert.Contains(t, detail, "net8.0")
+}
+
+// FindFiles dedupes into a map, so an --all-projects scan emits projects in
+// whatever order that map yields unless discoverTargetFiles sorts them. A
+// filter that matches nothing attributes its one error to the first project
+// of that order. One range of the map can come out sorted by chance, which
+// is why each scan is repeated.
+func TestPlugin_AllProjectsOrderFollowsRelativePath(t *testing.T) {
+	dir := t.TempDir()
+	// Written out of lexical order. Creation order is not what a scan sees.
+	for _, name := range []string{
+		filepath.Join("z", packagesConfigFile),
+		filepath.Join("a", packagesConfigFile),
+		filepath.Join("m", packagesConfigFile),
+	} {
+		write(t, dir, name, packagesConfigManifest)
+	}
+
+	want := []string{
+		filepath.Join("a", packagesConfigFile),
+		filepath.Join("m", packagesConfigFile),
+		filepath.Join("z", packagesConfigFile),
+	}
+
+	for range 20 {
+		results, err := scatest.Run(context.Background(), Plugin{}, logger.Nop(), dir,
+			ecosystems.NewPluginOptions().WithAllProjects(true))
+		require.NoError(t, err)
+		require.Equal(t, want, relPaths(t, results))
+	}
+
+	for range 20 {
+		results, err := scatest.Run(context.Background(), Plugin{}, logger.Nop(), dir,
+			ecosystems.NewPluginOptions().WithAllProjects(true).WithDotnetTargetFramework("net9.0"))
+		require.NoError(t, err)
+
+		problems := errorResults(results)
+		require.Len(t, problems, 1)
+		require.Equal(t, want[0], problems[0].ProjectDescriptor.GetTargetFile(),
+			"a filter that matches nothing is attributed to the first project in path order")
+
+		claims := make([]string, 0, len(want))
+		for _, result := range results {
+			if result.Error != nil {
+				continue
+			}
+			require.NotNil(t, result.ResolverMetadata)
+			claims = append(claims, result.ResolverMetadata.NormalisedTargetFile)
+		}
+		require.Equal(t, want, claims)
+	}
 }
 
 // The filter reaches packages.config and project.json too. They resolve one

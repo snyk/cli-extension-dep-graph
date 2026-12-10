@@ -483,3 +483,54 @@ func TestParse_InvalidInput(t *testing.T) {
 		})
 	}
 }
+
+func TestSplitDoubleDash(t *testing.T) {
+	tests := []struct {
+		name       string
+		rawFlags   []string
+		wantBefore []string
+		wantAfter  []string
+	}{
+		{name: "no double dash", rawFlags: []string{"--a", "b"}, wantBefore: []string{"--a", "b"}, wantAfter: nil},
+		{name: "trailing double dash", rawFlags: []string{"--a", "--"}, wantBefore: []string{"--a"}, wantAfter: nil},
+		{name: "leading double dash", rawFlags: []string{"--", "--a"}, wantBefore: []string{}, wantAfter: []string{"--a"}},
+		{
+			name:       "second double dash stays in the tail",
+			rawFlags:   []string{"--a", "--", "-q", "--", "x"},
+			wantBefore: []string{"--a"},
+			wantAfter:  []string{"-q", "--", "x"},
+		},
+		{name: "empty", rawFlags: nil, wantBefore: nil, wantAfter: nil},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			before, after := SplitDoubleDash(tt.rawFlags)
+
+			assert.Equal(t, tt.wantBefore, before)
+			assert.Equal(t, tt.wantAfter, after)
+		})
+	}
+}
+
+func TestSplitDoubleDash_BeforeIsCapped(t *testing.T) {
+	tests := []struct {
+		name    string
+		backing []string
+		length  int
+	}{
+		{name: "no double dash", backing: []string{"--a", "spare"}, length: 1},
+		{name: "with double dash", backing: []string{"--a", "--", "-q"}, length: 3},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			snapshot := append([]string{}, tt.backing...)
+			before, _ := SplitDoubleDash(tt.backing[:tt.length])
+
+			_ = append(before, "appended")
+
+			assert.Equal(t, snapshot, tt.backing, "appending to before must not write into the caller's array")
+		})
+	}
+}

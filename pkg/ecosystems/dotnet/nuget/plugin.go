@@ -116,12 +116,17 @@ func (p Plugin) BuildDepGraphsFromDir(
 
 	naming := newProjectNaming(dir, options)
 
+	var labeler *componentLabeler
+	if options.Global.IncludeComponentMetadata {
+		labeler = newComponentLabeler(log)
+	}
+
 	if fromSolution {
-		return p.emitSolutionResults(ctx, log, files, options, naming, filter, onGraph)
+		return p.emitSolutionResults(ctx, log, files, options, naming, filter, labeler, onGraph)
 	}
 
 	for _, file := range files {
-		if err := p.emitResults(ctx, log, file, options, naming, filter, onGraph); err != nil {
+		if err := p.emitResults(ctx, log, file, options, naming, filter, labeler, onGraph); err != nil {
 			return err
 		}
 	}
@@ -227,6 +232,7 @@ func (p Plugin) emitSolutionResults(
 	options *ecosystems.SCAPluginOptions,
 	naming projectNaming,
 	filter *targetFrameworkFilter,
+	labeler *componentLabeler,
 	onGraph ecosystems.OnGraphFunc,
 ) error {
 	buffered := make([]ecosystems.SCAResult, 0, len(files))
@@ -234,7 +240,7 @@ func (p Plugin) emitSolutionResults(
 	for _, file := range files {
 		before := len(buffered)
 
-		err := p.emitResults(ctx, log, file, options, naming, filter, func(result ecosystems.SCAResult) error {
+		err := p.emitResults(ctx, log, file, options, naming, filter, labeler, func(result ecosystems.SCAResult) error {
 			buffered = append(buffered, result)
 			return nil
 		})
@@ -269,13 +275,14 @@ func (p Plugin) emitResults(
 	options *ecosystems.SCAPluginOptions,
 	naming projectNaming,
 	filter *targetFrameworkFilter,
+	labeler *componentLabeler,
 	onGraph ecosystems.OnGraphFunc,
 ) error {
 	if filepath.Base(file.Path) == projectAssetsFile {
-		return p.emitAssetsResults(ctx, log, file, options, naming, filter, onGraph)
+		return p.emitAssetsResults(ctx, log, file, options, naming, filter, labeler, onGraph)
 	}
 
-	return p.emitFrameworkResult(ctx, log, file, options, naming, filter, onGraph)
+	return p.emitFrameworkResult(ctx, log, file, options, naming, filter, labeler, onGraph)
 }
 
 // projectNaming decides the root name and target file a project is reported
@@ -291,6 +298,10 @@ type projectNaming struct {
 	// cliTargetFile is --file exactly as given, which the legacy CLI reported
 	// unnormalized.
 	cliTargetFile string
+	// prefix is --project-name-prefix. Empty leaves names unchanged. It is
+	// stored even when CLI identity is off: SCM mode derives a different name,
+	// but the prefix still applies to that name when the caller set one.
+	prefix string
 }
 
 // cliLastResortRootName is snyk-nuget-plugin's name for a project when neither
@@ -298,11 +309,15 @@ type projectNaming struct {
 const cliLastResortRootName = "root"
 
 func newProjectNaming(dir string, options *ecosystems.SCAPluginOptions) projectNaming {
+	// The prefix is independent of which identity convention is in use. SCM
+	// imports leave it empty, so their names stay the directory names they
+	// already monitor.
+	naming := projectNaming{prefix: options.Dotnet.ProjectNamePrefix}
 	if !options.Dotnet.CLIProjectIdentity {
-		return projectNaming{}
+		return naming
 	}
 
-	naming := projectNaming{cli: true}
+	naming.cli = true
 	if base := filepath.Base(dir); base != string(filepath.Separator) {
 		naming.cliRootName = base
 	}
@@ -314,18 +329,36 @@ func newProjectNaming(dir string, options *ecosystems.SCAPluginOptions) projectN
 }
 
 // rootName names a project. A name the manifest recorded wins over any derived
-// from the scan.
+// from the scan, and is not prefixed: --assets-project-name and project.json
+// restore.projectName are already the project's own name. A derived name is
+// prefixed the way snyk-nuget-plugin v4.7.0 getRootName does, by concatenation
+// alone.
 func (n projectNaming) rootName(file discovery.FindResult, recorded string) string {
 	if recorded != "" {
 		return recorded
 	}
 
+	return n.prefix + n.derivedName(file)
+}
+
+// derivedName is the project name before --project-name-prefix.
+//
+// CLI mode uses the scan root's base name, then the manifest's directory
+// (stepping over obj/), then "root" — snyk-nuget-plugin's getRootName. SCM
+// mode uses the manifest's directory, which is what imports already monitor.
+//
+// filepath.Base of the filesystem root is the separator itself. Node's
+// path.basename("/") is empty, and getRootName turns that into "root". CLI
+// mode does the same. SCM mode keeps the separator when no prefix is set,
+// because a project already monitored as "/" must not be duplicated. A prefix
+// starts a new name, so it is applied to "root" rather than to the separator.
+func (n projectNaming) derivedName(file discovery.FindResult) string {
 	if n.cliRootName != "" {
 		return n.cliRootName
 	}
 
 	name := rootComponentName(file)
-	if n.cli && name == string(filepath.Separator) {
+	if name == string(filepath.Separator) && (n.cli || n.prefix != "") {
 		return cliLastResortRootName
 	}
 
@@ -363,6 +396,7 @@ func (p Plugin) emitAssetsResults(
 	options *ecosystems.SCAPluginOptions,
 	naming projectNaming,
 	filter *targetFrameworkFilter,
+	labeler *componentLabeler,
 	onGraph ecosystems.OnGraphFunc,
 ) error {
 	targetFile := file.RelPath
@@ -450,6 +484,8 @@ func (p Plugin) emitAssetsResults(
 
 			continue
 		}
+
+		labeler.labelAssetsGraph(ctx, graph, assets)
 
 		result := p.newResult(reported, claimed, rootName, framework)
 		result.DepGraph = graph
@@ -573,6 +609,11 @@ func (p Plugin) discoverTargetFiles(
 	dir string,
 	options *ecosystems.SCAPluginOptions,
 ) ([]discovery.FindResult, bool, error) {
+	var (
+		files []discovery.FindResult
+		err   error
+	)
+
 	switch {
 	case options.Global.TargetFile != nil:
 		if isSlnxFile(*options.Global.TargetFile) {
@@ -584,12 +625,7 @@ func (p Plugin) discoverTargetFiles(
 			return nil, false, nil
 		}
 
-		files, err := discovery.FindFiles(ctx, log, dir, discovery.WithTargetFile(*options.Global.TargetFile))
-		if err != nil {
-			return nil, false, fmt.Errorf("discovering .NET target files: %w", err)
-		}
-
-		return files, false, nil
+		files, err = discovery.FindFiles(ctx, log, dir, discovery.WithTargetFile(*options.Global.TargetFile))
 
 	case options.Global.AllProjects:
 		// WithCommonExcludes matches the CLI's own ignoreFolders. It does not
@@ -607,19 +643,27 @@ func (p Plugin) discoverTargetFiles(
 			findOpts = append(findOpts, discovery.WithExcludes(options.Global.ExcludePaths...))
 		}
 
-		files, err := discovery.FindFiles(ctx, log, dir, findOpts...)
-		if err != nil {
-			return nil, false, fmt.Errorf("discovering .NET target files: %w", err)
-		}
-
-		return files, false, nil
+		files, err = discovery.FindFiles(ctx, log, dir, findOpts...)
 
 	default:
 		// Check the root directory only; return empty (not an error) when it
-		// holds no .NET target file.
-		files, err := rootTargetFiles(dir)
-		return files, false, err
+		// holds no .NET target file. Precedence order is already fixed.
+		rootFiles, rootErr := rootTargetFiles(dir)
+		return rootFiles, false, rootErr
 	}
+
+	if err != nil {
+		return nil, false, fmt.Errorf("discovering .NET target files: %w", err)
+	}
+
+	// FindFiles dedupes into a map, so the slice follows map iteration.
+	// A scan that matches nothing attributes its error to the first
+	// project declined, and that file has to be the same on every run.
+	slices.SortFunc(files, func(a, b discovery.FindResult) int {
+		return strings.Compare(a.RelPath, b.RelPath)
+	})
+
+	return files, false, nil
 }
 
 // solutionTargetFiles expands a `.slnx` solution passed to --file into the
@@ -835,6 +879,7 @@ func (p Plugin) emitFrameworkResult(
 	options *ecosystems.SCAPluginOptions,
 	naming projectNaming,
 	filter *targetFrameworkFilter,
+	labeler *componentLabeler,
 	onGraph ecosystems.OnGraphFunc,
 ) error {
 	targetFile := file.RelPath
@@ -910,6 +955,13 @@ func (p Plugin) emitFrameworkResult(
 	graph, err := buildFrameworkDepGraph(ctx, rootName, rootVersion, installed, children)
 	if err != nil {
 		return deferToLegacy(ctx, log, targetFile, err)
+	}
+
+	// project.json restores into the v3 global packages folder, not the
+	// packages folder this resolves from, so it is left unlabeled, as
+	// snyk-nuget-plugin leaves it.
+	if filepath.Base(file.Path) != projectJSONFile {
+		labeler.labelFrameworkGraph(ctx, graph, installed, packagesFolder)
 	}
 
 	result := p.newResult(identityFile, claimed, rootName, framework.original)
