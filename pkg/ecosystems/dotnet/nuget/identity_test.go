@@ -297,6 +297,398 @@ func TestPlugin_CLIIdentityReportsTheTargetFileAsGiven(t *testing.T) {
 	}
 }
 
+// customerPrefix is the prefix from OSF-666. snyk-nuget-plugin prepends it
+// with no separator of its own, so the slash is part of the flag value.
+const customerPrefix = "pexip/mcu/dotnet/"
+
+// upstreamPrefix is the value inspect.spec.ts (snyk-nuget-plugin v4.7.0)
+// passes as project-name-prefix. The expected name is that string plus the
+// scan-root base name.
+const upstreamPrefix = "custom-prefix/"
+
+// TestPlugin_ProjectNamePrefixMatchesNugetPluginGetRootName pins the customer
+// failure: an assets scan of a directory named libs is reported as
+// <prefix>libs, on both the descriptor and the graph, and nowhere else.
+func TestPlugin_ProjectNamePrefixMatchesNugetPluginGetRootName(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "libs")
+	write(t, root, "libs.csproj", csprojNet45)
+	write(t, root, filepath.Join("obj", "project.assets.json"), singleTargetAssets)
+
+	plain := ecosystems.NewPluginOptions().WithCLIProjectIdentity(true)
+	prefixed := ecosystems.NewPluginOptions().WithCLIProjectIdentity(true).WithProjectNamePrefix(customerPrefix)
+
+	without := scan(t, root, plain)
+	with := scan(t, root, prefixed)
+
+	require.Len(t, without, 1)
+	require.Len(t, with, 1)
+	assert.Equal(t, "libs", without[0].ProjectDescriptor.Identity.RootComponentName)
+	assert.Equal(t, customerPrefix+"libs", with[0].ProjectDescriptor.Identity.RootComponentName)
+	assert.Equal(t, customerPrefix+"libs", with[0].DepGraph.GetRootPkg().Info.Name)
+	assert.Equal(t, without[0].ProjectDescriptor.GetTargetFile(), with[0].ProjectDescriptor.GetTargetFile())
+	assert.Equal(t, without[0].ProcessedFiles, with[0].ProcessedFiles)
+}
+
+// A prefix with no separator stays glued to the name, and surrounding
+// whitespace is kept. getRootName does not insert or trim anything.
+func TestPlugin_ProjectNamePrefixIsConcatenatedVerbatim(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "libs")
+	write(t, root, "libs.csproj", csprojNet45)
+	write(t, root, filepath.Join("obj", "project.assets.json"), singleTargetAssets)
+
+	tests := []struct {
+		prefix string
+		want   string
+	}{
+		{prefix: "pre", want: "prelibs"},
+		{prefix: " pexip/mcu/dotnet/ ", want: " pexip/mcu/dotnet/ libs"},
+		{prefix: "", want: "libs"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.prefix, func(t *testing.T) {
+			results := scan(t, root, ecosystems.NewPluginOptions().WithCLIProjectIdentity(true).WithProjectNamePrefix(tt.prefix))
+			require.Len(t, results, 1)
+			assert.Equal(t, tt.want, results[0].ProjectDescriptor.Identity.RootComponentName)
+			assert.Equal(t, tt.want, results[0].DepGraph.GetRootPkg().Info.Name)
+		})
+	}
+}
+
+// inspect.spec.ts: `custom-prefix/` plus the directory the manifest lives in,
+// for an assets file with no project beside it and for packages.config.
+func TestPlugin_ProjectNamePrefixMirrorsInspectSpec(t *testing.T) {
+	tests := []struct {
+		dir   string
+		files map[string]string
+	}{
+		{
+			dir:   "no-csproj",
+			files: map[string]string{"obj/project.assets.json": singleTargetAssets},
+		},
+		{
+			dir:   "config-only",
+			files: map[string]string{"packages.config": packagesConfigManifest},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.dir, func(t *testing.T) {
+			root := filepath.Join(t.TempDir(), tt.dir)
+			for name, content := range tt.files {
+				write(t, root, name, content)
+			}
+
+			plain := resultsByIdentity(t, scan(t, root, ecosystems.NewPluginOptions().WithCLIProjectIdentity(true)))
+			prefixed := resultsByIdentity(t, scan(t, root, ecosystems.NewPluginOptions().WithCLIProjectIdentity(true).WithProjectNamePrefix(upstreamPrefix)))
+
+			require.NotEmpty(t, prefixed)
+			require.Len(t, prefixed, len(plain))
+			for key, got := range prefixed {
+				base, ok := plain[key]
+				require.Truef(t, ok, "prefixed scan has no match for %q runtime %q", key.file, key.runtime)
+				assert.Equal(t, upstreamPrefix+tt.dir, got.ProjectDescriptor.Identity.RootComponentName)
+				require.NotNil(t, got.DepGraph)
+				assert.Equal(t, upstreamPrefix+tt.dir, got.DepGraph.GetRootPkg().Info.Name)
+				assert.Equal(t, base.ProjectDescriptor.GetTargetFile(), got.ProjectDescriptor.GetTargetFile())
+				assert.Equal(t, base.ProcessedFiles, got.ProcessedFiles)
+			}
+		})
+	}
+}
+
+// Every project found by --all-projects or named by --file takes the scan
+// root's base name, then the prefix. The target file is the one the CLI
+// already reported.
+func TestPlugin_ProjectNamePrefixUsesTheScanRootForEveryProject(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "libs")
+	write(t, root, "services/cart/Cart.csproj", csprojNet45)
+	write(t, root, "services/cart/obj/project.assets.json", multiTargetAssets)
+	write(t, root, "services/web/Web.csproj", csprojNet45)
+	write(t, root, "services/web/packages.config", packagesConfigManifest)
+
+	wantName := customerPrefix + "libs"
+
+	t.Run("--all-projects", func(t *testing.T) {
+		plain := resultsByIdentity(t, scan(t, root, allProjects().WithCLIProjectIdentity(true)))
+		prefixed := resultsByIdentity(t, scan(t, root, allProjects().WithCLIProjectIdentity(true).WithProjectNamePrefix(customerPrefix)))
+
+		require.NotEmpty(t, prefixed)
+		require.Len(t, prefixed, len(plain))
+		for key, got := range prefixed {
+			base, ok := plain[key]
+			require.Truef(t, ok, "prefixed scan has no match for %q runtime %q", key.file, key.runtime)
+			assert.Equal(t, wantName, got.ProjectDescriptor.Identity.RootComponentName)
+			require.NotNil(t, got.DepGraph)
+			assert.Equal(t, wantName, got.DepGraph.GetRootPkg().Info.Name)
+			assert.Equal(t, base.ProjectDescriptor.GetTargetFile(), got.ProjectDescriptor.GetTargetFile())
+			assert.Equal(t, base.ProcessedFiles, got.ProcessedFiles)
+		}
+	})
+
+	t.Run("--file", func(t *testing.T) {
+		file := "services/web/packages.config"
+		options := func(prefix string) *ecosystems.SCAPluginOptions {
+			return ecosystems.NewPluginOptions().WithTargetFile(file).WithCLIProjectIdentity(true).WithProjectNamePrefix(prefix)
+		}
+
+		plain := scan(t, root, options(""))
+		prefixed := scan(t, root, options(customerPrefix))
+
+		require.Len(t, plain, 1)
+		require.Len(t, prefixed, 1)
+		assert.Equal(t, "libs", plain[0].ProjectDescriptor.Identity.RootComponentName)
+		assert.Equal(t, wantName, prefixed[0].ProjectDescriptor.Identity.RootComponentName)
+		assert.Equal(t, wantName, prefixed[0].DepGraph.GetRootPkg().Info.Name)
+		assert.Equal(t, file, prefixed[0].ProjectDescriptor.GetTargetFile())
+		assert.Equal(t, plain[0].ProcessedFiles, prefixed[0].ProcessedFiles)
+	})
+}
+
+// A name the restore or project.json recorded wins, and the prefix is not
+// applied to it. With nothing recorded, the derived name is prefixed.
+func TestPlugin_ProjectNamePrefixSkipsRecordedNames(t *testing.T) {
+	t.Run("assets project name wins unprefixed", func(t *testing.T) {
+		root := filepath.Join(t.TempDir(), "libs")
+		write(t, root, "libs.csproj", csprojNet45)
+		write(t, root, filepath.Join("obj", "project.assets.json"), singleTargetAssets)
+
+		results := scan(t, root, ecosystems.NewPluginOptions().
+			WithCLIProjectIdentity(true).
+			WithAssetsProjectName(true).
+			WithProjectNamePrefix(customerPrefix))
+		require.Len(t, results, 1)
+		assert.Equal(t, "FromAssetsFile", results[0].ProjectDescriptor.Identity.RootComponentName)
+		assert.Equal(t, "FromAssetsFile", results[0].DepGraph.GetRootPkg().Info.Name)
+	})
+
+	t.Run("a recorded assets name is ignored until the flag asks for it", func(t *testing.T) {
+		root := filepath.Join(t.TempDir(), "libs")
+		write(t, root, "libs.csproj", csprojNet45)
+		write(t, root, filepath.Join("obj", "project.assets.json"), singleTargetAssets)
+
+		results := scan(t, root, ecosystems.NewPluginOptions().
+			WithCLIProjectIdentity(true).
+			WithProjectNamePrefix(customerPrefix))
+		require.Len(t, results, 1)
+		assert.Equal(t, customerPrefix+"libs", results[0].ProjectDescriptor.Identity.RootComponentName)
+	})
+
+	t.Run("no recorded assets name falls back to the prefixed derived name", func(t *testing.T) {
+		root := filepath.Join(t.TempDir(), "libs")
+		write(t, root, "libs.csproj", csprojNet45)
+		write(t, root, filepath.Join("obj", "project.assets.json"), multiTargetAssets)
+
+		results := scan(t, root, ecosystems.NewPluginOptions().
+			WithCLIProjectIdentity(true).
+			WithAssetsProjectName(true).
+			WithProjectNamePrefix(customerPrefix))
+		require.NotEmpty(t, results)
+		for _, result := range results {
+			assert.Equal(t, customerPrefix+"libs", result.ProjectDescriptor.Identity.RootComponentName)
+			require.NotNil(t, result.DepGraph)
+			assert.Equal(t, customerPrefix+"libs", result.DepGraph.GetRootPkg().Info.Name)
+		}
+	})
+
+	t.Run("project.json restore.projectName stays unprefixed", func(t *testing.T) {
+		root := filepath.Join(t.TempDir(), "libs")
+		write(t, root, "services/app/project.json", namedProjectJSON)
+		write(t, root, "services/app/App.csproj", csprojNet45)
+
+		for _, assetsProjectName := range []bool{false, true} {
+			results := scan(t, root, allProjects().
+				WithCLIProjectIdentity(true).
+				WithAssetsProjectName(assetsProjectName).
+				WithProjectNamePrefix(customerPrefix))
+			require.Len(t, results, 1)
+			assert.Equal(t, "FromProjectJSON", results[0].ProjectDescriptor.Identity.RootComponentName,
+				"assets-project-name=%t", assetsProjectName)
+			assert.Equal(t, "FromProjectJSON", results[0].DepGraph.GetRootPkg().Info.Name)
+		}
+	})
+
+	t.Run("project.json with no recorded name is prefixed", func(t *testing.T) {
+		root := filepath.Join(t.TempDir(), "libs")
+		write(t, root, "services/app/project.json", projectJSONManifest)
+		write(t, root, "services/app/App.csproj", csprojNet45)
+
+		results := scan(t, root, allProjects().WithCLIProjectIdentity(true).WithProjectNamePrefix(customerPrefix))
+		require.Len(t, results, 1)
+		assert.Equal(t, customerPrefix+"libs", results[0].ProjectDescriptor.Identity.RootComponentName)
+	})
+}
+
+// Multi-target graphs, a framework the assets file cannot resolve, and a
+// project --dotnet-target-framework claims without reporting all carry the
+// prefixed name where a name is reported. Claim-only results have no identity;
+// their target file and claimed files stay what they were.
+func TestPlugin_ProjectNamePrefixOnEveryResultKind(t *testing.T) {
+	const prefix = customerPrefix
+
+	t.Run("multi-target projects", func(t *testing.T) {
+		root := filepath.Join(t.TempDir(), "libs")
+		write(t, root, "libs.csproj", csprojNet45)
+		write(t, root, filepath.Join("obj", "project.assets.json"), multiTargetAssets)
+
+		plain := resultsByIdentity(t, scan(t, root, ecosystems.NewPluginOptions().WithCLIProjectIdentity(true)))
+		prefixed := resultsByIdentity(t, scan(t, root, ecosystems.NewPluginOptions().WithCLIProjectIdentity(true).WithProjectNamePrefix(prefix)))
+
+		require.Len(t, plain, 2)
+		require.Len(t, prefixed, 2)
+		for key, got := range prefixed {
+			base, ok := plain[key]
+			require.Truef(t, ok, "prefixed scan has no match for %q runtime %q", key.file, key.runtime)
+			assert.Equal(t, prefix+"libs", got.ProjectDescriptor.Identity.RootComponentName)
+			require.NotNil(t, got.DepGraph)
+			assert.Equal(t, prefix+"libs", got.DepGraph.GetRootPkg().Info.Name)
+			assert.Equal(t, base.ProjectDescriptor.GetTargetFile(), got.ProjectDescriptor.GetTargetFile())
+			assert.Equal(t, base.ProcessedFiles, got.ProcessedFiles)
+			assert.Equal(t, base.ProjectDescriptor.Identity.TargetRuntime, got.ProjectDescriptor.Identity.TargetRuntime)
+		}
+	})
+
+	t.Run("a framework with no resolved packages", func(t *testing.T) {
+		root := filepath.Join(t.TempDir(), "libs")
+		write(t, root, "libs.csproj", csprojNet45)
+		write(t, root, filepath.Join("obj", "project.assets.json"), assetsMissingOneFramework)
+
+		plain := resultsByIdentity(t, scan(t, root, ecosystems.NewPluginOptions().WithCLIProjectIdentity(true)))
+		prefixed := resultsByIdentity(t, scan(t, root, ecosystems.NewPluginOptions().WithCLIProjectIdentity(true).WithProjectNamePrefix(prefix)))
+
+		require.Len(t, prefixed, len(plain))
+		sawError := false
+		for key, got := range prefixed {
+			base, ok := plain[key]
+			require.Truef(t, ok, "prefixed scan has no match for %q runtime %q", key.file, key.runtime)
+			assert.Equal(t, prefix+"libs", got.ProjectDescriptor.Identity.RootComponentName)
+			assert.Equal(t, base.ProjectDescriptor.GetTargetFile(), got.ProjectDescriptor.GetTargetFile())
+			assert.Equal(t, base.ProcessedFiles, got.ProcessedFiles)
+			if key.failed {
+				sawError = true
+				require.Error(t, got.Error)
+				assert.Nil(t, got.DepGraph)
+				continue
+			}
+			require.NoError(t, got.Error)
+			require.NotNil(t, got.DepGraph)
+			assert.Equal(t, prefix+"libs", got.DepGraph.GetRootPkg().Info.Name)
+		}
+		assert.True(t, sawError, "the framework with no resolved packages is an error result")
+	})
+
+	t.Run("claim-only and the scan-level error under --dotnet-target-framework", func(t *testing.T) {
+		root := filepath.Join(t.TempDir(), "libs")
+		write(t, root, "services/cart/Cart.csproj", csprojNet45)
+		write(t, root, "services/cart/obj/project.assets.json", singleTargetAssets) // net8.0
+		write(t, root, "services/old/Old.csproj", csprojNet45)
+		write(t, root, "services/old/packages.config", packagesConfigManifest) // net45
+
+		options := func(prefix, framework string) *ecosystems.SCAPluginOptions {
+			return allProjects().WithCLIProjectIdentity(true).WithDotnetTargetFramework(framework).WithProjectNamePrefix(prefix)
+		}
+
+		plain := resultsByIdentity(t, scan(t, root, options("", "net8.0")))
+		prefixed := resultsByIdentity(t, scan(t, root, options(prefix, "net8.0")))
+		require.Len(t, prefixed, len(plain))
+
+		var claims int
+		for key, got := range prefixed {
+			base, ok := plain[key]
+			require.Truef(t, ok, "prefixed scan has no match for %q runtime %q", key.file, key.runtime)
+			require.NoError(t, got.Error, "a project that targets something else is claimed, not failed")
+			assert.Equal(t, base.ProcessedFiles, got.ProcessedFiles)
+			require.NotNil(t, got.ResolverMetadata)
+			require.NotNil(t, base.ResolverMetadata)
+			assert.Equal(t, base.ResolverMetadata.NormalisedTargetFile, got.ResolverMetadata.NormalisedTargetFile)
+			if got.DepGraph == nil {
+				claims++
+				assert.Empty(t, got.ProjectDescriptor.GetTargetFile(),
+					"a claim-only result has no descriptor; the file lives on the metadata")
+				assert.Empty(t, got.ProjectDescriptor.Identity.RootComponentName,
+					"a claim-only result has no project name to prefix")
+				assert.NotEmpty(t, got.ResolverMetadata.NormalisedTargetFile)
+				continue
+			}
+			assert.Equal(t, prefix+"libs", got.ProjectDescriptor.Identity.RootComponentName)
+			assert.Equal(t, prefix+"libs", got.DepGraph.GetRootPkg().Info.Name)
+		}
+		assert.GreaterOrEqual(t, claims, 1, "the net45 project is claimed and left out")
+
+		plainErr := resultsByIdentity(t, scan(t, root, options("", "net9.0")))
+		prefixedErr := resultsByIdentity(t, scan(t, root, options(prefix, "net9.0")))
+		require.Len(t, prefixedErr, len(plainErr))
+
+		var problems int
+		for key, got := range prefixedErr {
+			base, ok := plainErr[key]
+			require.Truef(t, ok, "prefixed scan has no match for %q runtime %q failed=%t", key.file, key.runtime, key.failed)
+			require.NotNil(t, got.ResolverMetadata)
+			require.NotNil(t, base.ResolverMetadata)
+			assert.Equal(t, base.ResolverMetadata.NormalisedTargetFile, got.ResolverMetadata.NormalisedTargetFile)
+			assert.Equal(t, base.ProcessedFiles, got.ProcessedFiles)
+			if got.Error == nil {
+				continue
+			}
+			problems++
+			assert.Equal(t, prefix+"libs", got.ProjectDescriptor.Identity.RootComponentName)
+			assert.Equal(t, base.ProjectDescriptor.GetTargetFile(), got.ProjectDescriptor.GetTargetFile())
+		}
+		require.Equal(t, 1, problems, "a filter that matches nothing is one scan-level error")
+	})
+}
+
+// The prefix applies in SCM mode too, to the directory-derived name SCM
+// imports use, not to the scan-root name the CLI uses. Unset, SCM names stay
+// what they are. A project whose directory is the filesystem root stays "/"
+// until a prefix is set, and is then named like snyk-nuget-plugin's "root"
+// fallback rather than "<prefix>/".
+func TestPlugin_ProjectNamePrefixInSCMMode(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "libs")
+	write(t, root, "services/cart/Cart.csproj", csprojNet45)
+	write(t, root, "services/cart/obj/project.assets.json", singleTargetAssets)
+	write(t, root, "services/web/Web.csproj", csprojNet45)
+	write(t, root, "services/web/packages.config", packagesConfigManifest)
+
+	plain := resultsByIdentity(t, scan(t, root, allProjects()))
+	prefixed := resultsByIdentity(t, scan(t, root, allProjects().WithProjectNamePrefix(customerPrefix)))
+	cli := scan(t, root, allProjects().WithCLIProjectIdentity(true).WithProjectNamePrefix(customerPrefix))
+
+	require.NotEmpty(t, prefixed)
+	require.Len(t, prefixed, len(plain))
+	require.Len(t, cli, len(prefixed))
+
+	scmFiles := map[string]struct{}{}
+	for key, got := range prefixed {
+		base, ok := plain[key]
+		require.Truef(t, ok, "prefixed scan has no match for %q runtime %q", key.file, key.runtime)
+		assert.Equal(t, customerPrefix+base.ProjectDescriptor.Identity.RootComponentName,
+			got.ProjectDescriptor.Identity.RootComponentName)
+		require.NotNil(t, got.DepGraph)
+		assert.Equal(t, got.ProjectDescriptor.Identity.RootComponentName, got.DepGraph.GetRootPkg().Info.Name)
+		assert.Equal(t, base.ProjectDescriptor.GetTargetFile(), got.ProjectDescriptor.GetTargetFile())
+		assert.Equal(t, base.ProcessedFiles, got.ProcessedFiles)
+		scmFiles[got.ProjectDescriptor.GetTargetFile()] = struct{}{}
+	}
+
+	for _, result := range cli {
+		assert.Equal(t, customerPrefix+"libs", result.ProjectDescriptor.Identity.RootComponentName,
+			"CLI mode still names every project after the scan root, then prefixes that")
+		require.NotNil(t, result.DepGraph)
+		assert.Equal(t, customerPrefix+"libs", result.DepGraph.GetRootPkg().Info.Name)
+		_, shared := scmFiles[result.ProjectDescriptor.GetTargetFile()]
+		assert.False(t, shared, "SCM still reports the project file; CLI reports the manifest")
+	}
+
+	names := map[string]bool{}
+	for _, result := range prefixed {
+		names[result.ProjectDescriptor.Identity.RootComponentName] = true
+	}
+	assert.True(t, names[customerPrefix+"cart"])
+	assert.True(t, names[customerPrefix+"web"])
+	assert.False(t, names[customerPrefix+"libs"], "SCM mode does not rename every project after the scan root")
+}
+
 func TestNewProjectNaming(t *testing.T) {
 	cli := ecosystems.NewPluginOptions().WithCLIProjectIdentity(true)
 
@@ -315,6 +707,87 @@ func TestNewProjectNaming(t *testing.T) {
 		assert.Equal(t, cliLastResortRootName, naming.rootName(discovery.FindResult{Path: filepath.Join(sep, "obj", projectAssetsFile)}, ""))
 		assert.Equal(t, cliLastResortRootName, naming.rootName(discovery.FindResult{Path: filepath.Join(sep, packagesConfigFile)}, ""))
 	})
+
+	// The same fallbacks, prefixed. getRootName does (prefix || '') + (name || 'root').
+	t.Run("the filesystem root with a prefix", func(t *testing.T) {
+		naming := newProjectNaming(string(filepath.Separator), ecosystems.NewPluginOptions().WithCLIProjectIdentity(true).WithProjectNamePrefix("pre/"))
+		sep := string(filepath.Separator)
+
+		assert.Equal(t, "pre/cart", naming.rootName(discovery.FindResult{Path: filepath.Join(sep, "cart", "obj", projectAssetsFile)}, ""))
+		assert.Equal(t, "pre/root", naming.rootName(discovery.FindResult{Path: filepath.Join(sep, "obj", projectAssetsFile)}, ""))
+		assert.Equal(t, "pre/root", naming.rootName(discovery.FindResult{Path: filepath.Join(sep, packagesConfigFile)}, ""))
+		assert.Equal(t, "FromAssetsFile", naming.rootName(discovery.FindResult{Path: filepath.Join(sep, "obj", projectAssetsFile)}, "FromAssetsFile"),
+			"a recorded name is returned as-is")
+	})
+
+	// filepath.Base(".") is ".", and that dot is part of the name the CLI reports.
+	// The slash below belongs to the prefix; a prefix without one is glued on.
+	t.Run("a dot scan root is prefixed without being cleaned", func(t *testing.T) {
+		file := discovery.FindResult{Path: filepath.Join("cart", "obj", projectAssetsFile)}
+		with := func(prefix string) projectNaming {
+			return newProjectNaming(".", ecosystems.NewPluginOptions().WithCLIProjectIdentity(true).WithProjectNamePrefix(prefix))
+		}
+		assert.Equal(t, "pre/.", with("pre/").rootName(file, ""))
+		assert.Equal(t, "pre.", with("pre").rootName(file, ""))
+	})
+
+	// SCM imports name a project at the filesystem root "/". Renaming that
+	// without a prefix would duplicate it. A prefix is a new name, so it is
+	// applied to the "root" fallback snyk-nuget-plugin uses when basename("/")
+	// is empty, rather than concatenated onto "/".
+	t.Run("scm mode keeps slash and prefixes root", func(t *testing.T) {
+		sep := string(filepath.Separator)
+		file := discovery.FindResult{Path: filepath.Join(sep, packagesConfigFile)}
+
+		scm := newProjectNaming(sep, ecosystems.NewPluginOptions())
+		assert.Equal(t, sep, scm.rootName(file, ""))
+
+		prefixed := newProjectNaming(sep, ecosystems.NewPluginOptions().WithProjectNamePrefix("pre/"))
+		assert.Equal(t, "pre/root", prefixed.rootName(file, ""))
+		assert.Equal(t, "FromProjectJSON", prefixed.rootName(file, "FromProjectJSON"))
+	})
+}
+
+// resultIdentity matches one result from a scan to the same result from
+// another scan of the same tree. Discovery order is not part of it.
+//
+// A claim-only result has no project descriptor, so the file is the
+// normalised target file. A multi-target project shares that file across
+// frameworks, and a scan-level error can share it with the claim for the
+// project the error is attributed to, so the runtime and the failure are
+// part of the key too.
+type resultIdentity struct {
+	file    string
+	runtime string
+	failed  bool
+}
+
+func resultIdentityOf(result ecosystems.SCAResult) resultIdentity {
+	file := result.ProjectDescriptor.GetTargetFile()
+	if result.ResolverMetadata != nil && result.ResolverMetadata.NormalisedTargetFile != "" {
+		file = result.ResolverMetadata.NormalisedTargetFile
+	}
+
+	runtime := ""
+	if result.ProjectDescriptor.Identity.TargetRuntime != nil {
+		runtime = *result.ProjectDescriptor.Identity.TargetRuntime
+	}
+
+	return resultIdentity{file: file, runtime: runtime, failed: result.Error != nil}
+}
+
+func resultsByIdentity(t *testing.T, results []ecosystems.SCAResult) map[resultIdentity]ecosystems.SCAResult {
+	t.Helper()
+
+	out := make(map[resultIdentity]ecosystems.SCAResult, len(results))
+	for _, result := range results {
+		key := resultIdentityOf(result)
+		_, duplicate := out[key]
+		require.Falsef(t, duplicate, "two results share target file %q runtime %q failed=%t", key.file, key.runtime, key.failed)
+		out[key] = result
+	}
+
+	return out
 }
 
 func allProjects() *ecosystems.SCAPluginOptions {

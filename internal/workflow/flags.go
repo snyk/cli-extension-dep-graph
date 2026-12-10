@@ -31,6 +31,7 @@ const (
 	FlagStrictOutOfSync               = "strict-out-of-sync"
 	FlagNugetAssetsProjectName        = "assets-project-name"
 	FlagNugetPkgsFolder               = "packages-folder"
+	FlagNugetProjectNamePrefix        = "project-name-prefix"
 	FlagUnmanagedMaxDepth             = "max-depth"
 	FlagIncludeProvenance             = "include-provenance"
 	FlagIncludeComponentMetadata      = configkeys.IncludeComponentMetadata
