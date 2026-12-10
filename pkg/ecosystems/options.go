@@ -168,6 +168,15 @@ type DotnetOptions struct {
 	// after its directory, which SCM imports depend on. Not a CLI flag: the
 	// CLI entry points set it.
 	CLIProjectIdentity bool
+
+	// ProjectNamePrefix is prepended to a derived .NET project name, the way
+	// snyk-nuget-plugin v4.7.0 getRootName does: the string is concatenated as
+	// given, with no separator added and nothing trimmed, so a caller who
+	// wants "group/name" puts the slash in the prefix. Empty (the default)
+	// leaves every name unchanged. A name the manifest recorded
+	// (--assets-project-name, or project.json restore.projectName) is not
+	// prefixed; it already distinguishes the project.
+	ProjectNamePrefix string `arg:"--project-name-prefix"`
 }
 
 func NewPluginOptions() *SCAPluginOptions {
@@ -410,5 +419,12 @@ func (o *SCAPluginOptions) WithAssetsProjectName(assetsProjectName bool) *SCAPlu
 // gave them. See DotnetOptions.CLIProjectIdentity.
 func (o *SCAPluginOptions) WithCLIProjectIdentity(cliProjectIdentity bool) *SCAPluginOptions {
 	o.Dotnet.CLIProjectIdentity = cliProjectIdentity
+	return o
+}
+
+// WithProjectNamePrefix prepends prefix to derived .NET project names.
+// See DotnetOptions.ProjectNamePrefix. An empty prefix leaves names unchanged.
+func (o *SCAPluginOptions) WithProjectNamePrefix(prefix string) *SCAPluginOptions {
+	o.Dotnet.ProjectNamePrefix = prefix
 	return o
 }

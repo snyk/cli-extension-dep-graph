@@ -504,6 +504,64 @@ func TestWithAssetsProjectName(t *testing.T) {
 	assert.False(t, opts.WithAssetsProjectName(false).Dotnet.AssetsProjectName)
 }
 
+// snyk-nuget-plugin concatenates --project-name-prefix as given. The value is
+// not a path and is not trimmed, and it must not be confused with --project-name.
+func TestNewPluginOptionsFromRawFlags_ProjectNamePrefix(t *testing.T) {
+	const prefix = "pexip/mcu/dotnet/"
+
+	tests := []struct {
+		name     string
+		rawFlags []string
+	}{
+		{name: "equals syntax", rawFlags: []string{"--project-name-prefix=" + prefix}},
+		{name: "space separated", rawFlags: []string{"--project-name-prefix", prefix}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			opts, err := NewPluginOptionsFromRawFlags(tt.rawFlags)
+			assert.NoError(t, err)
+			assert.Equal(t, prefix, opts.Dotnet.ProjectNamePrefix)
+			assert.Nil(t, opts.Global.ProjectName, "--project-name is a different flag")
+		})
+	}
+
+	t.Run("absent", func(t *testing.T) {
+		opts, err := NewPluginOptionsFromRawFlags([]string{})
+		assert.NoError(t, err)
+		assert.Empty(t, opts.Dotnet.ProjectNamePrefix)
+	})
+
+	t.Run("not trimmed", func(t *testing.T) {
+		opts, err := NewPluginOptionsFromRawFlags([]string{"--project-name-prefix= pexip/mcu/dotnet/ "})
+		assert.NoError(t, err)
+		assert.Equal(t, " pexip/mcu/dotnet/ ", opts.Dotnet.ProjectNamePrefix)
+	})
+
+	t.Run("does not steal --project-name", func(t *testing.T) {
+		opts, err := NewPluginOptionsFromRawFlags([]string{"--project-name=libs", "--project-name-prefix=" + prefix})
+		assert.NoError(t, err)
+		assert.Equal(t, prefix, opts.Dotnet.ProjectNamePrefix)
+		require.NotNil(t, opts.Global.ProjectName)
+		assert.Equal(t, "libs", *opts.Global.ProjectName)
+
+		opts, err = NewPluginOptionsFromRawFlags([]string{"--project-name=libs"})
+		assert.NoError(t, err)
+		assert.Empty(t, opts.Dotnet.ProjectNamePrefix, "naming a project does not invent a prefix")
+		require.NotNil(t, opts.Global.ProjectName)
+		assert.Equal(t, "libs", *opts.Global.ProjectName)
+	})
+}
+
+func TestWithProjectNamePrefix(t *testing.T) {
+	opts := NewPluginOptions()
+	assert.Empty(t, opts.Dotnet.ProjectNamePrefix)
+
+	assert.Equal(t, "pexip/mcu/dotnet/", opts.WithProjectNamePrefix("pexip/mcu/dotnet/").Dotnet.ProjectNamePrefix)
+	assert.Equal(t, " pre ", opts.WithProjectNamePrefix(" pre ").Dotnet.ProjectNamePrefix)
+	assert.Empty(t, opts.WithProjectNamePrefix("").Dotnet.ProjectNamePrefix)
+}
+
 func TestCLIProjectIdentity(t *testing.T) {
 	assert.False(t, NewPluginOptions().Dotnet.CLIProjectIdentity,
 		"SCM imports build their options this way and keep the SCM identity")

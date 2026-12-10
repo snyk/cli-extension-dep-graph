@@ -96,23 +96,29 @@ func Test_buildPluginOptions_configuredScope(t *testing.T) {
 			"--all-projects", "--internal-uv-workspace-packages", "--dev", "--strict-out-of-sync=false",
 			"--exclude=raw", "--exclude-paths=raw", "--fail-fast", "--force-single-graph", "--file=raw",
 			"--project-name=raw", "--no-build-isolation", "--assets-project-name", "--packages-folder=raw", "--dotnet-target-framework=raw",
+			"--project-name-prefix=raw",
 		}},
 		{name: "disabled native malformed values ignored", disabledNative: true, raw: []string{"--bazel-max-targets=invalid", "--configuration-matching"}},
 		{
-			name: "config wins over unrelated malformed raw flags", raw: []string{"--detection-depth=invalid", "--file=raw", "--exclude=raw"},
+			name: "config wins over unrelated malformed raw flags",
+			raw:  []string{"--detection-depth=invalid", "--file=raw", "--exclude=raw", "--project-name-prefix=raw"},
 			config: map[string]any{
 				workflow.FlagAllProjects: true, workflow.FlagUvWorkspacePackages: true, workflow.FlagDev: true,
 				workflow.FlagStrictOutOfSync: "false", workflow.FlagExclude: " one, , two ", workflow.FlagExcludePaths: " path, , other ",
 				workflow.FlagFailFast: true, workflow.FlagForceSingleGraph: true, workflow.FlagFile: "configured",
 				workflow.FlagDetectionDepth: "3", workflow.FlagNugetAssetsProjectName: true,
 				workflow.FlagNugetPkgsFolder: "/configured/packages", workflow.FlagDotnetTargetFramework: "net8.0",
+				workflow.FlagNugetProjectNamePrefix: " pexip/mcu/dotnet/ ",
 			},
 			want: ecosystems.GlobalOptions{
 				AllProjects: true, ForceIncludeWorkspacePackages: true, IncludeDev: true, AllowOutOfSync: true,
 				Exclude: ecosystems.CommaSeparatedString{"one", "two"}, ExcludePaths: ecosystems.CommaSeparatedString{"path", "other"},
 				FailFast: true, ForceSingleGraph: true, TargetFile: stringPtr("configured"), DetectionDepth: 3,
 			},
-			wantDotnet: ecosystems.DotnetOptions{AssetsProjectName: true, PackagesFolder: filepath.FromSlash("/configured/packages"), TargetFramework: "net8.0"},
+			wantDotnet: ecosystems.DotnetOptions{
+				AssetsProjectName: true, PackagesFolder: filepath.FromSlash("/configured/packages"),
+				TargetFramework: "net8.0", ProjectNamePrefix: " pexip/mcu/dotnet/ ",
+			},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

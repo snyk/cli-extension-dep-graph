@@ -59,6 +59,27 @@ const multiTargetAssets = `{
   }
 }`
 
+// assetsMissingOneFramework declares net9.0 but only restores net6.0 and
+// net8.0, so the net9.0 result is a per-framework failure rather than a graph.
+const assetsMissingOneFramework = `{
+  "version": 3,
+  "targets": {
+    "net6.0": { "Newtonsoft.Json/13.0.1": { "type": "package" } },
+    "net8.0": { "Newtonsoft.Json/13.0.3": { "type": "package" } }
+  },
+  "projectFileDependencyGroups": {
+    "net6.0": [ "Newtonsoft.Json >= 13.0.1" ],
+    "net8.0": [ "Newtonsoft.Json >= 13.0.1" ]
+  },
+  "project": {
+    "version": "1.0.0",
+    "frameworks": {
+      "net6.0": { "targetAlias": "net6.0" },
+      "net9.0": { "targetAlias": "net9.0" }
+    }
+  }
+}`
+
 // namedProjectJSON records its own project name.
 const namedProjectJSON = `{"dependencies": {"Newtonsoft.Json": "8.0.3"},
   "project": { "restore": { "projectName": "FromProjectJSON" } }}`
