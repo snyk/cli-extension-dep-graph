@@ -29,6 +29,7 @@ const (
 	FlagPythonSkipUnresolved          = "skip-unresolved"
 	FlagPythonPackageManager          = "package-manager"
 	FlagStrictOutOfSync               = "strict-out-of-sync"
+	FlagSwiftCleanupBuildDir          = "swift-cleanup-build-dir"
 	FlagNugetAssetsProjectName        = "assets-project-name"
 	FlagNugetPkgsFolder               = "packages-folder"
 	FlagNugetProjectNamePrefix        = "project-name-prefix"
