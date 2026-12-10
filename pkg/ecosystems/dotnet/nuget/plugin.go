@@ -617,8 +617,8 @@ func (p Plugin) discoverTargetFiles(
 	switch {
 	case options.Global.TargetFile != nil:
 		if isSlnxFile(*options.Global.TargetFile) {
-			files, err := solutionTargetFiles(ctx, log, dir, *options.Global.TargetFile)
-			return files, true, err
+			slnxFiles, slnxErr := solutionTargetFiles(ctx, log, dir, *options.Global.TargetFile)
+			return slnxFiles, true, slnxErr
 		}
 
 		if !isSupportedTargetFile(*options.Global.TargetFile) {
