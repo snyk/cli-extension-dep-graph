@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/snyk/cli-extension-dep-graph/v2/pkg/configkeys"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/logger"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/identity"
@@ -160,6 +161,16 @@ func TestPluginRegistry_Uv_SkippedWhenFlagOff(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.NotContains(t, pluginNames(r.plugins), "uv")
+}
+
+func TestPluginRegistry_Uv_RegisteredForSBOMResolutionWhenFlagOff(t *testing.T) {
+	ictx := setupMockInvocationContextWithConfig(t, func(cfg configuration.Configuration) {
+		cfg.Set(configkeys.UseSBOMResolution, true)
+	})
+	r, err := NewDefaultPluginRegistry(ictx)
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"uv"}, pluginNames(r.plugins))
 }
 
 func pluginNames(plugins []ecosystems.SCAPlugin) []string {

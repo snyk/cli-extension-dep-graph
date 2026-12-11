@@ -2291,26 +2291,50 @@ func TestBuildPluginOptions_DetectionDepth(t *testing.T) {
 	}
 }
 
-func Test_isMonitorJSONLBridgeInvocation(t *testing.T) {
-	uvResult := ecosystems.SCAResult{ResolverMetadata: &ecosystems.ResolverMetadata{PluginName: uv.PluginName}}
-	otherResult := ecosystems.SCAResult{ResolverMetadata: &ecosystems.ResolverMetadata{PluginName: "cargo"}}
+func Test_convertPluginResults_monitorBridge(t *testing.T) {
+	uvResult := func(target string) ecosystems.SCAResult {
+		return ecosystems.SCAResult{
+			DepGraph:         createTestDepGraph(t, "uv", target, "1.0.0"),
+			ResolverMetadata: &ecosystems.ResolverMetadata{PluginName: uv.PluginName, NormalisedTargetFile: target},
+		}
+	}
+	otherResult := ecosystems.SCAResult{
+		DepGraph:         createTestDepGraph(t, "cargo", "app", "1.0.0"),
+		ResolverMetadata: &ecosystems.ResolverMetadata{PluginName: "cargo", NormalisedTargetFile: "Cargo.toml"},
+	}
+
+	noMeta := ecosystems.SCAResult{
+		DepGraph:         createTestDepGraph(t, "npm", "x", "1.0.0"),
+		ResolverMetadata: &ecosystems.ResolverMetadata{},
+	}
+	uvPair := []ecosystems.SCAResult{uvResult("a/pyproject.toml"), uvResult("b/pyproject.toml")}
+	mixed := append([]ecosystems.SCAResult{otherResult}, uvPair...)
 
 	for _, tt := range []struct {
-		name       string
-		results    []ecosystems.SCAResult
-		force      bool
-		file       string
-		wantBridge bool
+		name      string
+		results   []ecosystems.SCAResult
+		force     bool
+		file      string
+		wantItems int
+		wantJSONL bool
 	}{
-		{name: "uv results with the bridge flags", results: []ecosystems.SCAResult{uvResult, uvResult}, force: true, file: "uv.lock", wantBridge: true},
-		{name: "no workspace flag", results: []ecosystems.SCAResult{uvResult}, file: "uv.lock"},
-		{name: "no target file", results: []ecosystems.SCAResult{uvResult}, force: true},
-		{name: "no results", force: true, file: "uv.lock"},
-		{name: "another plugin's result", results: []ecosystems.SCAResult{otherResult}, force: true, file: "uv.lock"},
-		{name: "a result without metadata", results: []ecosystems.SCAResult{{}}, force: true, file: "uv.lock"},
+		{name: "uv results are combined", results: uvPair, force: true, file: "uv.lock", wantItems: 1, wantJSONL: true},
+		{name: "uv stays combined next to another resolver", results: mixed, force: true, file: "uv.lock", wantItems: 2, wantJSONL: true},
+		{name: "no workspace flag", results: uvPair, file: "uv.lock", wantItems: 2},
+		{name: "no target file", results: uvPair, force: true, wantItems: 2},
+		{name: "no uv results", results: []ecosystems.SCAResult{otherResult}, force: true, file: "uv.lock", wantItems: 1},
+		{name: "a result without a plugin name", results: []ecosystems.SCAResult{noMeta}, force: true, file: "uv.lock", wantItems: 1},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.wantBridge, isMonitorJSONLBridgeInvocation(tt.results, tt.force, tt.file))
+			data, _, err := convertPluginResults(&nopLogger, tt.results, true, tt.force, tt.file)
+
+			require.NoError(t, err)
+			require.Len(t, data, tt.wantItems)
+			contentType, err := data[0].GetMetaData("Content-Type")
+			if tt.wantJSONL {
+				require.NoError(t, err)
+				assert.Equal(t, workflow.ContentTypeJSONL, contentType)
+			}
 		})
 	}
 }

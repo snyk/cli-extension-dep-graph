@@ -600,11 +600,22 @@ func Test_buildSCAPlugins_runsUvOnceThroughTheRegistryWhenUvFlagIsOn(t *testing.
 	assert.Equal(t, []string{"uv"}, nativePluginNames(t, plugins))
 }
 
-func Test_buildSCAPlugins_skipsUvWhenUvFlagIsOff(t *testing.T) {
+func Test_buildSCAPlugins_skipsUvWithoutFlagOrSBOMResolution(t *testing.T) {
 	tc := setupTestContext(t, false)
+	tc.config.Set(workflow.FlagUseSBOMResolution, false)
 
 	plugins, buildErr := buildSCAPlugins(tc.invocationContext)
 	require.NoError(t, buildErr)
 
 	assert.Empty(t, nativePluginNames(t, plugins))
+}
+
+func Test_buildSCAPlugins_runsUvForSBOMResolutionWhenUvFlagIsOff(t *testing.T) {
+	tc := setupTestContext(t, false)
+	tc.config.Set(orchestrator.FlagUvResolver.Key, false)
+
+	plugins, buildErr := buildSCAPlugins(tc.invocationContext)
+	require.NoError(t, buildErr)
+
+	assert.Equal(t, []string{"uv"}, nativePluginNames(t, plugins))
 }

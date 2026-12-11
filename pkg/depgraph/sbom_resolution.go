@@ -295,8 +295,10 @@ func convertPluginResults(
 	allProjects, forceIncludeWorkspacePackages bool,
 	targetFile string,
 ) ([]gafworkflow.Data, []ecosystems.SCAResult, error) {
-	if isMonitorJSONLBridgeInvocation(results, forceIncludeWorkspacePackages, targetFile) {
-		return combineWorkspaceResultsAsJSONL(logger, results)
+	if forceIncludeWorkspacePackages && targetFile != "" {
+		if uvResults, others := splitMonitorBridgeResults(results); len(uvResults) > 0 {
+			return convertMonitorBridgeResults(logger, uvResults, others, allProjects)
+		}
 	}
 	return processResultsIndividually(logger, results, allProjects)
 }
@@ -338,8 +340,8 @@ func renderWarningForProblemResults(problemResults []ecosystems.SCAResult, total
 	return redStyle.Render(outputMessage)
 }
 
-// isMonitorJSONLBridgeInvocation reports whether the current plugin call is the
-// `snyk monitor` TS-to-Go bridge.
+// splitMonitorBridgeResults separates the uv results, which the `snyk monitor`
+// TS-to-Go bridge combines, from the results of any other resolver.
 //
 // Background: `snyk monitor` still lives in TypeScript and invokes our Go `depgraph`
 // workflow as a subprocess (see src/lib/plugins/uv/index.ts in the CLI repo). It reads
@@ -356,16 +358,31 @@ func renderWarningForProblemResults(problemResults []ecosystems.SCAResult, total
 //
 // Once `snyk monitor` is migrated to Go this whole branch can go away. `snyk test` (already
 // in Go) does not need it.
-func isMonitorJSONLBridgeInvocation(results []ecosystems.SCAResult, forceIncludeWorkspacePackages bool, targetFile string) bool {
-	if !forceIncludeWorkspacePackages || targetFile == "" || len(results) == 0 {
-		return false
-	}
+func splitMonitorBridgeResults(results []ecosystems.SCAResult) (uvResults, others []ecosystems.SCAResult) {
 	for i := range results {
-		if results[i].ResolverMetadata == nil || results[i].ResolverMetadata.PluginName != uv.PluginName {
-			return false
+		if results[i].ResolverMetadata != nil && results[i].ResolverMetadata.PluginName == uv.PluginName {
+			uvResults = append(uvResults, results[i])
+		} else {
+			others = append(others, results[i])
 		}
 	}
-	return true
+	return uvResults, others
+}
+
+func convertMonitorBridgeResults(
+	logger *zerolog.Logger,
+	uvResults, others []ecosystems.SCAResult,
+	allProjects bool,
+) ([]gafworkflow.Data, []ecosystems.SCAResult, error) {
+	data, problems, err := combineWorkspaceResultsAsJSONL(logger, uvResults)
+	if err != nil {
+		return nil, problems, err
+	}
+	otherData, otherProblems, err := processResultsIndividually(logger, others, allProjects)
+	if err != nil {
+		return nil, append(problems, otherProblems...), err
+	}
+	return append(data, otherData...), append(problems, otherProblems...), nil
 }
 
 // parseExcludeFlag parses a comma-separated exclude flag value into a slice of strings.

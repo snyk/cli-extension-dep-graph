@@ -16,3 +16,16 @@ func withPluginDependencies(deps ...string) registerOpt {
 		entry.dependencies = append(entry.dependencies, deps...)
 	}
 }
+
+// withAnyConfigEnabled skips the plugin unless at least one of the keys is set.
+func withAnyConfigEnabled(keys ...string) registerOpt {
+	return func(reg *PluginRegistry, entry *pluginEntry) {
+		cfg := reg.ictx.GetConfiguration()
+		for _, key := range keys {
+			if cfg.GetBool(key) {
+				return
+			}
+		}
+		entry.skip = true
+	}
+}
