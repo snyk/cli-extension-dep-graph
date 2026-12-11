@@ -80,8 +80,14 @@ func (p *PackageMetadata) GetNormalizeVersion() string {
 
 // GetInstallReport runs pip install with --dry-run and --report flags to get
 // a JSON report of what would be installed from a requirements file.
-func GetInstallReport(ctx context.Context, log logger.Logger, requirementsFile string, noBuildIsolation bool) (*Report, error) {
-	return GetInstallReportWithExecutor(ctx, log, requirementsFile, noBuildIsolation, &DefaultExecutor{})
+func GetInstallReport(
+	ctx context.Context,
+	log logger.Logger,
+	requirementsFile string,
+	noBuildIsolation bool,
+	extraArgs ...string,
+) (*Report, error) {
+	return GetInstallReportWithExecutor(ctx, log, requirementsFile, noBuildIsolation, &DefaultExecutor{}, extraArgs...)
 }
 
 // GetInstallReportWithExecutor is a testable version that accepts a CommandExecutor.
@@ -91,18 +97,25 @@ func GetInstallReportWithExecutor(
 	requirementsFile string,
 	noBuildIsolation bool,
 	executor CommandExecutor,
+	extraArgs ...string,
 ) (*Report, error) {
 	if requirementsFile == "" {
 		return nil, fmt.Errorf("requirements file path cannot be empty")
 	}
-	return runPipInstall(ctx, log, []string{"-r", requirementsFile}, nil, noBuildIsolation, executor)
+	return runPipInstall(ctx, log, []string{"-r", requirementsFile}, nil, noBuildIsolation, executor, extraArgs)
 }
 
 // GetInstallReportFromPackages runs pip install with --dry-run and --report flags,
 // passing packages directly as command arguments instead of using a requirements file.
 // Constraints are passed via stdin using /dev/stdin as the constraint file path.
-func GetInstallReportFromPackages(ctx context.Context, log logger.Logger, packages, constraints []string, noBuildIsolation bool) (*Report, error) {
-	return GetInstallReportFromPackagesWithExecutor(ctx, log, packages, constraints, noBuildIsolation, &DefaultExecutor{})
+func GetInstallReportFromPackages(
+	ctx context.Context,
+	log logger.Logger,
+	packages, constraints []string,
+	noBuildIsolation bool,
+	extraArgs ...string,
+) (*Report, error) {
+	return GetInstallReportFromPackagesWithExecutor(ctx, log, packages, constraints, noBuildIsolation, &DefaultExecutor{}, extraArgs...)
 }
 
 // GetInstallReportFromPackagesWithExecutor is a testable version that accepts a CommandExecutor.
@@ -112,11 +125,12 @@ func GetInstallReportFromPackagesWithExecutor(
 	packages, constraints []string,
 	noBuildIsolation bool,
 	executor CommandExecutor,
+	extraArgs ...string,
 ) (*Report, error) {
 	if len(packages) == 0 {
 		return nil, fmt.Errorf("packages list cannot be empty")
 	}
-	return runPipInstall(ctx, log, packages, constraints, noBuildIsolation, executor)
+	return runPipInstall(ctx, log, packages, constraints, noBuildIsolation, executor, extraArgs)
 }
 
 // runPipInstall executes pip install --dry-run and returns the parsed report.
@@ -127,12 +141,14 @@ func GetInstallReportFromPackagesWithExecutor(
 //   - --quiet: Suppress non-error output (except the report)
 //   - --no-build-isolation: Disable build isolation when noBuildIsolation is true
 //   - --index-url: Custom PyPI index (if PIP_TEST_INDEX_URL is set)
+//   - extraArgs, last: the user's arguments after "--"
 func runPipInstall(
 	ctx context.Context,
 	log logger.Logger,
 	packageArgs, constraints []string,
 	noBuildIsolation bool,
 	executor CommandExecutor,
+	extraArgs []string,
 ) (*Report, error) {
 	args := []string{
 		"install",
@@ -159,6 +175,8 @@ func runPipInstall(
 	if indexURL := os.Getenv("PIP_TEST_INDEX_URL"); indexURL != "" {
 		args = append(args, "--index-url", indexURL)
 	}
+
+	args = append(args, extraArgs...)
 
 	output, err := executor.Execute(ctx, stdinData, "pip", args...)
 	if err != nil {

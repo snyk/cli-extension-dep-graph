@@ -252,6 +252,7 @@ func (p Plugin) buildMemberResult(
 		Pkg:            member.Name,
 		IncludeDev:     options.Global.IncludeDev,
 		AllowOutOfSync: options.Global.AllowOutOfSync,
+		ExtraArgs:      options.Global.BuildToolArgs,
 	})
 	if err != nil {
 		return memberErrResult(p.wrapRunError(err))

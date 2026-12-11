@@ -265,6 +265,26 @@ func TestBuildDepGraphsFromDir_FlagsPropagatedToExecutor(t *testing.T) {
 	assert.Equal(t, "my-app", fake.capturedTreeOpts[0].Pkg)
 }
 
+func TestBuildDepGraphsFromDir_BuildToolArgsPassedToEveryMemberTree(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, cargoLockFile), []byte(""), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, cargoTomlFile), []byte(""), 0o600))
+
+	fake := &fakeExecutor{
+		metadataOutput: singleCrateMetadata(dir),
+		treeByPkg:      map[string]string{"my-app": "0my-app v0.1.0\n"},
+	}
+	plugin := Plugin{executor: fake}
+
+	opts := ecosystems.NewPluginOptions().WithBuildToolArgs([]string{"--offline"})
+
+	_, err := scatest.Run(context.Background(), plugin, logger.Nop(), dir, opts)
+	require.NoError(t, err)
+
+	require.Len(t, fake.capturedTreeOpts, 1)
+	assert.Equal(t, []string{"--offline"}, fake.capturedTreeOpts[0].ExtraArgs)
+}
+
 func TestBuildDepGraphsFromDir_DefaultFlagsAreStrict(t *testing.T) {
 	// Defaults: dev excluded, --locked enforced (AllowOutOfSync false).
 	dir := t.TempDir()
