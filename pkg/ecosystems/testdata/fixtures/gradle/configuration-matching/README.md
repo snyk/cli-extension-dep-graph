@@ -6,7 +6,7 @@ This fixture tests the `--configuration-matching` flag functionality by using a 
 
 - **implementation**: `com.google.guava:guava:30.1.1-jre` (appears in runtime classpaths)
 - **runtimeOnly**: `ch.qos.logback:logback-classic:1.2.12` (runtime classpaths only)
-- **compileOnly**: `org.apache.commons:commons-lang3:3.14.0` (compile classpaths only) 
+- **compileOnly**: `org.apache.commons:commons-lang3:3.18.0` (compile classpaths only) 
 - **testImplementation**: `junit:junit:4.13.2`, `org.mockito:mockito-core:4.11.0` (test classpaths)
 - **testRuntimeOnly**: `org.slf4j:slf4j-simple:1.7.36` (test runtime classpaths only)
 

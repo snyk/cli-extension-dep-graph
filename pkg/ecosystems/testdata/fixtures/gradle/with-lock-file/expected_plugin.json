@@ -14,10 +14,10 @@
           }
         },
         {
-          "id": "org.codehaus.groovy:groovy@3.0.3",
+          "id": "org.codehaus.groovy:groovy@3.0.7",
           "info": {
             "name": "org.codehaus.groovy:groovy",
-            "version": "3.0.3"
+            "version": "3.0.7"
           }
         },
         {
@@ -78,10 +78,10 @@
             "pkgId": "com.snyk.fixtures:with-lock-file@1.0.0",
             "deps": [
               {
-                "nodeId": "org.codehaus.groovy:groovy@3.0.3"
+                "nodeId": "org.codehaus.groovy:groovy@3.0.7"
               },
               {
-                "nodeId": "org.codehaus.groovy:groovy@3.0.3:constraint"
+                "nodeId": "org.codehaus.groovy:groovy@3.0.7:constraint"
               },
               {
                 "nodeId": "com.google.guava:guava@32.0.1-jre"
@@ -110,13 +110,13 @@
             ]
           },
           {
-            "nodeId": "org.codehaus.groovy:groovy@3.0.3",
-            "pkgId": "org.codehaus.groovy:groovy@3.0.3",
+            "nodeId": "org.codehaus.groovy:groovy@3.0.7",
+            "pkgId": "org.codehaus.groovy:groovy@3.0.7",
             "deps": []
           },
           {
-            "nodeId": "org.codehaus.groovy:groovy@3.0.3:constraint",
-            "pkgId": "org.codehaus.groovy:groovy@3.0.3",
+            "nodeId": "org.codehaus.groovy:groovy@3.0.7:constraint",
+            "pkgId": "org.codehaus.groovy:groovy@3.0.7",
             "info": {
               "labels": {
                 "constraint": "true"
