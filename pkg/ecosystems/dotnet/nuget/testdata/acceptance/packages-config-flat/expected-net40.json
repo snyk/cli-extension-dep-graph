@@ -19,10 +19,10 @@
       }
     },
     {
-      "id": "Newtonsoft.Json@10.0.3",
+      "id": "Newtonsoft.Json@13.0.1",
       "info": {
         "name": "Newtonsoft.Json",
-        "version": "10.0.3"
+        "version": "13.0.1"
       }
     },
     {
@@ -47,8 +47,8 @@
         "deps": []
       },
       {
-        "nodeId": "Newtonsoft.Json@10.0.3",
-        "pkgId": "Newtonsoft.Json@10.0.3",
+        "nodeId": "Newtonsoft.Json@13.0.1",
+        "pkgId": "Newtonsoft.Json@13.0.1",
         "deps": []
       },
       {
@@ -62,7 +62,7 @@
             "nodeId": "Microsoft.Web.Infrastructure@1.0.0.0"
           },
           {
-            "nodeId": "Newtonsoft.Json@10.0.3"
+            "nodeId": "Newtonsoft.Json@13.0.1"
           }
         ]
       }
