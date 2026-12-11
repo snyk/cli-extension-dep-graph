@@ -2338,3 +2338,59 @@ func Test_convertPluginResults_monitorBridge(t *testing.T) {
 		})
 	}
 }
+
+func Test_convertMonitorBridgeResults(t *testing.T) {
+	uvOK := ecosystems.SCAResult{
+		DepGraph:         createTestDepGraph(t, "uv", "pkg-a", "1.0.0"),
+		ResolverMetadata: &ecosystems.ResolverMetadata{PluginName: uv.PluginName, NormalisedTargetFile: "pyproject.toml"},
+	}
+	uvErr := ecosystems.SCAResult{
+		ResolverMetadata: &ecosystems.ResolverMetadata{PluginName: uv.PluginName, NormalisedTargetFile: "uv.lock"},
+		Error:            errors.New("uv export failed"),
+	}
+	otherOK := ecosystems.SCAResult{
+		DepGraph:         createTestDepGraph(t, "cargo", "app", "1.0.0"),
+		ResolverMetadata: &ecosystems.ResolverMetadata{PluginName: "cargo", NormalisedTargetFile: "Cargo.toml"},
+	}
+	otherErr := ecosystems.SCAResult{
+		ResolverMetadata: &ecosystems.ResolverMetadata{PluginName: "cargo", NormalisedTargetFile: "Cargo.toml"},
+		Error:            errors.New("cargo failed"),
+	}
+
+	t.Run("a uv error is returned with its problem and the others are not converted", func(t *testing.T) {
+		data, problems, err := convertMonitorBridgeResults(&nopLogger, []ecosystems.SCAResult{uvOK, uvErr}, []ecosystems.SCAResult{otherOK}, true)
+
+		require.ErrorIs(t, err, uvErr.Error)
+		assert.Nil(t, data)
+		require.Len(t, problems, 1)
+		assert.Equal(t, "uv.lock", problems[0].ResolverMetadata.NormalisedTargetFile)
+	})
+
+	t.Run("another resolver's error is returned with its problem when not all projects", func(t *testing.T) {
+		data, problems, err := convertMonitorBridgeResults(&nopLogger, []ecosystems.SCAResult{uvOK}, []ecosystems.SCAResult{otherErr}, false)
+
+		require.ErrorIs(t, err, otherErr.Error)
+		assert.Nil(t, data)
+		require.Len(t, problems, 1)
+		assert.Equal(t, "Cargo.toml", problems[0].ResolverMetadata.NormalisedTargetFile)
+	})
+
+	t.Run("another resolver's error is a problem, not a failure, with all projects", func(t *testing.T) {
+		data, problems, err := convertMonitorBridgeResults(
+			&nopLogger, []ecosystems.SCAResult{uvOK}, []ecosystems.SCAResult{otherErr, otherOK}, true,
+		)
+
+		require.NoError(t, err)
+		require.Len(t, data, 2, "the uv JSONL item and the other resolver's graph")
+		require.Len(t, problems, 1)
+		assert.Equal(t, "Cargo.toml", problems[0].ResolverMetadata.NormalisedTargetFile)
+	})
+
+	t.Run("without problems nothing is reported", func(t *testing.T) {
+		data, problems, err := convertMonitorBridgeResults(&nopLogger, []ecosystems.SCAResult{uvOK}, []ecosystems.SCAResult{otherOK}, true)
+
+		require.NoError(t, err)
+		assert.Len(t, data, 2)
+		assert.Empty(t, problems)
+	})
+}
