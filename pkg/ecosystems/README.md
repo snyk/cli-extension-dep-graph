@@ -367,9 +367,14 @@ snyk test -- --no-configure-on-demand -Dscan.tag.snyk
 | Ecosystem | Honours `-- <args>` | Details |
 |-----------|---------------------|---------|
 | Gradle | Yes, with the new Gradle resolver (feature flag `internal-new-gradle-resolver`); the legacy resolver behaves as before | [Placement, caveats and legacy `--configuration`](./gradle/README.md#arguments-after---) |
-| Python, JS, Cargo, .NET, Bazel | Not yet | The arguments are ignored, without a warning |
+| Cargo | Yes, behind feature flag `internal-cargo-resolver` | [Placement and caveats](./rust/cargo/README.md#arguments-after---) |
+| .NET | No | The resolver reads files and runs no tool, so there is nothing to pass them to |
+| JS (pnpm, bun) | No | The resolvers only read the lockfile (`pnpm list --lockfile-only`, `bun why`); no argument would fetch or build anything, only narrow the graph or break the output |
+| Python, Bazel | Not yet | The arguments are ignored, without a warning |
 
 Update this table when an ecosystem starts consuming the arguments.
+
+Every resolver that honours them gets all of them, so with `--all-projects` in a repo that mixes ecosystems, a flag meant for one tool reaches the others too. A tool that does not know the flag fails those projects: `-- --no-configure-on-demand`, for example, fails Cargo projects with `unexpected argument`. The legacy CLI also passes the same arguments to every plugin. To pass a tool-specific flag, scan that ecosystem's projects on their own, e.g. with `--file`.
 
 ### Consuming them in a plugin
 

@@ -37,10 +37,13 @@ var errLockfileOutOfSync = errors.New("cargo lockfile is out of sync with the ma
 // lockfile is stale relative to Cargo.toml — matching the
 // `--strict-out-of-sync` default. True drops `--locked`, allowing cargo to
 // update the lockfile to satisfy the resolve.
+//
+// ExtraArgs are the user's arguments after "--", appended last.
 type cargoTreeOpts struct {
 	Pkg            string
 	IncludeDev     bool
 	AllowOutOfSync bool
+	ExtraArgs      []string
 }
 
 // cargoRunner runs `cargo tree` and `cargo metadata` on behalf of the cargo
@@ -72,6 +75,7 @@ var _ cargoRunner = (*cargoCmdExecutor)(nil)
 //	                  of host platform.
 //	--edges=normal,build[,dev]: dev added when opts.IncludeDev is true.
 //	--prefix=depth, --no-dedupe, --format={p}: shape the output for the parser.
+//	opts.ExtraArgs (last): the user's arguments after "--".
 //
 // We deliberately omit --offline. The unified-scanners ethos requires one
 // command that runs identically in CLI (warm cache) and SCM (cold cache,
@@ -101,7 +105,7 @@ func buildTreeArgs(opts cargoTreeOpts) []string {
 		args = append(args, "-p", opts.Pkg)
 	}
 
-	return args
+	return append(args, opts.ExtraArgs...)
 }
 
 // baseMetadataArgs invokes cargo metadata. --no-deps keeps the JSON to just
