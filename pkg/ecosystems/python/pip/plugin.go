@@ -218,7 +218,7 @@ func (p Plugin) buildDepGraphFromFile(
 
 	// Get pip install report (dry-run, no actual installation)
 	report, err := GetInstallReportWithExecutor(ctx, log, file.Path, options.Python.NoBuildIsolation,
-		&DefaultExecutor{Dir: workDir})
+		&DefaultExecutor{Dir: workDir}, options.Global.BuildToolArgs...)
 	if err != nil {
 		return ecosystems.SCAResult{}, fmt.Errorf("failed to get pip install report for %s: %w", file.RelPath, err)
 	}

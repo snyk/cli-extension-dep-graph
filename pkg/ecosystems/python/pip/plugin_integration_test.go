@@ -174,6 +174,25 @@ func TestPlugin_BuildDepGraphsFromDir_PipErrors(t *testing.T) {
 	}
 }
 
+// TestPlugin_BuildToolArgs shows arguments after -- reach pip: --no-deps
+// leaves only the requirements file's own packages.
+func TestPlugin_BuildToolArgs(t *testing.T) {
+	absPath, err := filepath.Abs(filepath.Join("..", "..", "testdata", "fixtures", "python", "multiple-deps"))
+	require.NoError(t, err)
+
+	results, err := scatest.Run(context.Background(), Plugin{}, logger.Nop(), absPath,
+		ecosystems.NewPluginOptions().WithBuildToolArgs([]string{"--no-deps"}))
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	require.NoError(t, results[0].Error)
+
+	names := make([]string, 0, len(results[0].DepGraph.Pkgs))
+	for _, p := range results[0].DepGraph.Pkgs {
+		names = append(names, p.Info.Name)
+	}
+	assert.ElementsMatch(t, []string{"multiple-deps", "requests", "click"}, names)
+}
+
 // TestPlugin_ContextCancellation tests that context cancellation is respected
 func TestPlugin_ContextCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
