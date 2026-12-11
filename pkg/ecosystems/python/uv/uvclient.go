@@ -73,6 +73,7 @@ func (c client) ExportSBOM(inputDir string, opts *scaecosystems.SCAPluginOptions
 	if !opts.Global.IncludeDev {
 		args = append(args, "--no-dev")
 	}
+	args = append(args, opts.Global.BuildToolArgs...)
 	output, err := c.executor.Execute(c.uvBinary, inputDir, args...)
 	if err != nil {
 		if !opts.Global.AllowOutOfSync && isOutOfSyncLockfileError(err) {

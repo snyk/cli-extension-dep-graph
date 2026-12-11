@@ -65,6 +65,22 @@ func TestUVClient_ExportSBOM_Success(t *testing.T) {
 	assert.Equal(t, 1, callCount)
 }
 
+func TestUVClient_ExportSBOM_BuildToolArgsLast(t *testing.T) {
+	var gotArgs []string
+	mockExecutor := &mockCmdExecutor{
+		executeFunc: func(_, _ string, args ...string) ([]byte, error) {
+			gotArgs = args
+			return []byte(`{"bomFormat":"CycloneDX"}`), nil
+		},
+	}
+
+	client := NewClientWithExecutor("/path/to/uv", mockExecutor)
+	_, err := client.ExportSBOM("/test/dir", ecosystems.NewPluginOptions().WithBuildToolArgs([]string{"--offline", "--extra", "x"}))
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"export", "--format", "cyclonedx1.5", "--preview", "--locked", "--no-dev", "--offline", "--extra", "x"}, gotArgs)
+}
+
 func TestUVClient_ExportSBOM_AllProjects(t *testing.T) {
 	validSBOM := `{
 		"bomFormat": "CycloneDX",

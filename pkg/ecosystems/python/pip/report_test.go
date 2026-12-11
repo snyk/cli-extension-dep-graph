@@ -12,6 +12,7 @@ import (
 
 	"github.com/snyk/error-catalog-golang-public/snyk_errors"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // MockExecutor is a test implementation of CommandExecutor.
@@ -22,6 +23,38 @@ type MockExecutor struct {
 
 func (m *MockExecutor) Execute(_ context.Context, _, _ string, _ ...string) ([]byte, error) {
 	return m.Output, m.Err
+}
+
+// argsExecutor records the arguments of the last command it was asked to run.
+type argsExecutor struct {
+	args []string
+}
+
+func (a *argsExecutor) Execute(_ context.Context, _, _ string, args ...string) ([]byte, error) {
+	a.args = args
+	return []byte(`{"install":[]}`), nil
+}
+
+func TestGetInstallReportWithExecutor_ExtraArgsLastInOrder(t *testing.T) {
+	t.Setenv("PIP_TEST_INDEX_URL", "")
+	executor := &argsExecutor{}
+
+	_, err := GetInstallReportWithExecutor(context.Background(), nil, "requirements.txt", true, executor,
+		"--index-url", "https://example.org/simple")
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"--no-build-isolation", "--index-url", "https://example.org/simple"}, executor.args[len(executor.args)-3:])
+}
+
+func TestGetInstallReportFromPackagesWithExecutor_ExtraArgsLastInOrder(t *testing.T) {
+	t.Setenv("PIP_TEST_INDEX_URL", "")
+	executor := &argsExecutor{}
+
+	_, err := GetInstallReportFromPackagesWithExecutor(context.Background(), nil, []string{"requests"}, []string{"requests==2.31.0"},
+		false, executor, "--no-deps")
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"-c", "/dev/stdin", "--no-deps"}, executor.args[len(executor.args)-3:])
 }
 
 func TestGetInstallReportWithExecutor_EmptyRequirementsFile(t *testing.T) {
