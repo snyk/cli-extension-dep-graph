@@ -41,11 +41,10 @@ var FlagDotnetResolver = flag{
 }
 
 // FlagUvResolver gates uv in the default registry. It is left out of allFlags
-// on purpose: the consuming CLI extensions already register this key, and a
-// second registration from GetAllFlags would clash.
+// on purpose: see TestGetAllFlags_DoesNotExposeUv.
 var FlagUvResolver = flag{
 	Key:   "internal_snyk_cli_uv_enabled",
-	Value: "internal_snyk_cli_uv_enabled",
+	Value: "enableUvCLI",
 }
 
 var allFlags = []flag{

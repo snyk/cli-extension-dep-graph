@@ -414,6 +414,21 @@ func TestPlugin_BuildDepGraphsFromDir_ErrorHandling(t *testing.T) {
 
 	require.Equal(t, "uv.lock", findings[0].ResolverMetadata.NormalisedTargetFile)
 	require.Nil(t, findings[0].DepGraph)
+	require.Equal(t, []string{"uv.lock", "pyproject.toml"}, findings[0].ProcessedFiles)
+}
+
+func TestPlugin_BuildDepGraphsFromDir_ExportFailureClaimsFilesInSubdirectory(t *testing.T) {
+	tmpDir := createFiles(t, "project1/uv.lock")
+
+	mockClient := &MockClient{ReturnErr: errors.New("export failed")}
+	plugin := NewPlugin(mockClient, mockConverter(), "")
+
+	results, err := scatest.Run(context.Background(), plugin, testLogger, tmpDir, ecosystems.NewPluginOptions().WithAllProjects(true))
+	require.NoError(t, err)
+
+	require.Len(t, results, 1)
+	require.Error(t, results[0].Error)
+	require.Equal(t, []string{"project1/uv.lock", "project1/pyproject.toml"}, results[0].ProcessedFiles)
 }
 
 func TestPlugin_BuildDepGraphsFromDir_MixedSuccessAndFailure(t *testing.T) {

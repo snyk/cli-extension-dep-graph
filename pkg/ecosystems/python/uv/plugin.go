@@ -123,6 +123,10 @@ func (p Plugin) BuildDepGraphsFromDir(
 					// A failed export, often an old uv, is where the version matters most.
 					VersionBuildInfo: maps.Clone(scan.versionBuildInfo),
 				},
+				ProcessedFiles: []string{
+					lockFilePath,
+					filepath.Join(lockFileDir, PyprojectTomlFileName),
+				},
 				Error: wrappedErr,
 			}); emitErr != nil {
 				return emitErr

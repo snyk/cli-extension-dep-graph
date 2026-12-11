@@ -588,4 +588,8 @@ func Test_buildSCAPlugins_runsUvOnceWhenUvFlagIsOn(t *testing.T) {
 	require.NoError(t, buildErr)
 
 	assert.Equal(t, []string{"native", "uv", "legacycli"}, pluginNames(plugins))
+
+	native, ok := plugins[0].(interface{ PluginNames() []string })
+	require.True(t, ok, "the native wrapper should expose the plugins it runs")
+	assert.NotContains(t, native.PluginNames(), "uv", "uv runs as its own entry, so the registry must not run it too")
 }
