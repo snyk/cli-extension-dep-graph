@@ -40,10 +40,10 @@ func pluginNames(plugins []ecosystems.SCAPlugin) []string {
 func Test_buildSCAPlugins_dotnetResolverIsOptIn(t *testing.T) {
 	tc := setupTestContext(t, false)
 
-	plugins, buildErr := buildSCAPlugins(tc.invocationContext, nil, "")
+	plugins, buildErr := buildSCAPlugins(tc.invocationContext)
 	require.NoError(t, buildErr)
 
-	assert.Equal(t, []string{"native", "uv", "legacycli"}, pluginNames(plugins),
+	assert.Equal(t, []string{"native", "legacycli"}, pluginNames(plugins),
 		"the .NET resolver must not run unless its feature flag is set")
 }
 
@@ -51,12 +51,12 @@ func Test_buildSCAPlugins_dotnetResolverEnabled(t *testing.T) {
 	tc := setupTestContext(t, false)
 	tc.config.Set(orchestrator.FlagDotnetResolver.Key, true)
 
-	plugins, buildErr := buildSCAPlugins(tc.invocationContext, nil, "")
+	plugins, buildErr := buildSCAPlugins(tc.invocationContext)
 	require.NoError(t, buildErr)
 
 	// legacy stays last: it is the fallback, and each plugin's processed files
 	// are excluded from the plugins that follow it.
-	require.Equal(t, []string{"native", "uv", "legacycli"}, pluginNames(plugins))
+	require.Equal(t, []string{"native", "legacycli"}, pluginNames(plugins))
 }
 
 // sdkStyleProject writes a restored SDK-style project — the shape the .NET
@@ -133,7 +133,7 @@ func Test_handleSBOMResolution_dotnetResolver(t *testing.T) {
 			apply(tc.config)
 		}
 
-		plugins, buildErr := buildSCAPlugins(tc.invocationContext, nil, "")
+		plugins, buildErr := buildSCAPlugins(tc.invocationContext)
 		require.NoError(t, buildErr)
 
 		workflowData, err := handleSBOMResolutionDI(tc.invocationContext, tc.config, &nopLogger, plugins)
@@ -381,7 +381,7 @@ func Test_handleSBOMResolution_dotnetResolver(t *testing.T) {
 		tc.config.Set(orchestrator.FlagDotnetResolver.Key, true)
 		tc.config.Set(workflow.FlagDotnetTargetFramework, "net8.0")
 
-		plugins, buildErr := buildSCAPlugins(tc.invocationContext, nil, "")
+		plugins, buildErr := buildSCAPlugins(tc.invocationContext)
 		require.NoError(t, buildErr)
 
 		// --fail-fast aborts on any error result, so this passing at all is the
@@ -403,7 +403,7 @@ func Test_handleSBOMResolution_dotnetResolver(t *testing.T) {
 		tc.config.Set(orchestrator.FlagDotnetResolver.Key, true)
 		tc.config.Set(workflow.FlagDotnetTargetFramework, "net9.0")
 
-		plugins, buildErr := buildSCAPlugins(tc.invocationContext, nil, "")
+		plugins, buildErr := buildSCAPlugins(tc.invocationContext)
 		require.NoError(t, buildErr)
 
 		_, err := handleSBOMResolutionDI(tc.invocationContext, tc.config, &nopLogger, plugins)
@@ -580,16 +580,31 @@ func writeAssets(t *testing.T, dir, content string) {
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
 }
 
-func Test_buildSCAPlugins_runsUvOnceWhenUvFlagIsOn(t *testing.T) {
-	tc := setupTestContext(t, false)
-	tc.config.Set(orchestrator.FlagUvResolver.Key, true)
-
-	plugins, buildErr := buildSCAPlugins(tc.invocationContext, nil, "")
-	require.NoError(t, buildErr)
-
-	assert.Equal(t, []string{"native", "uv", "legacycli"}, pluginNames(plugins))
+func nativePluginNames(t *testing.T, plugins []ecosystems.SCAPlugin) []string {
+	t.Helper()
 
 	native, ok := plugins[0].(interface{ PluginNames() []string })
 	require.True(t, ok, "the native wrapper should expose the plugins it runs")
-	assert.NotContains(t, native.PluginNames(), "uv", "uv runs as its own entry, so the registry must not run it too")
+
+	return native.PluginNames()
+}
+
+func Test_buildSCAPlugins_runsUvOnceThroughTheRegistryWhenUvFlagIsOn(t *testing.T) {
+	tc := setupTestContext(t, false)
+	tc.config.Set(orchestrator.FlagUvResolver.Key, true)
+
+	plugins, buildErr := buildSCAPlugins(tc.invocationContext)
+	require.NoError(t, buildErr)
+
+	assert.Equal(t, []string{"native", "legacycli"}, pluginNames(plugins), "uv is not a plugin of its own")
+	assert.Equal(t, []string{"uv"}, nativePluginNames(t, plugins))
+}
+
+func Test_buildSCAPlugins_skipsUvWhenUvFlagIsOff(t *testing.T) {
+	tc := setupTestContext(t, false)
+
+	plugins, buildErr := buildSCAPlugins(tc.invocationContext)
+	require.NoError(t, buildErr)
+
+	assert.Empty(t, nativePluginNames(t, plugins))
 }

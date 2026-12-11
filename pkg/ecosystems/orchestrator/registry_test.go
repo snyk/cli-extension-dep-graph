@@ -162,16 +162,6 @@ func TestPluginRegistry_Uv_SkippedWhenFlagOff(t *testing.T) {
 	assert.NotContains(t, pluginNames(r.plugins), "uv")
 }
 
-func TestPluginRegistry_WithoutUv_SkipsUvEvenWhenFlagOn(t *testing.T) {
-	ictx := setupMockInvocationContextWithConfig(t, func(cfg configuration.Configuration) {
-		cfg.Set(FlagUvResolver.Key, true)
-	})
-	r, err := NewDefaultPluginRegistry(ictx, WithoutUv())
-	require.NoError(t, err)
-
-	assert.NotContains(t, pluginNames(r.plugins), "uv")
-}
-
 func pluginNames(plugins []ecosystems.SCAPlugin) []string {
 	names := make([]string, len(plugins))
 	for i, p := range plugins {

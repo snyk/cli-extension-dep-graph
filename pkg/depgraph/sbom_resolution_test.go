@@ -70,6 +70,11 @@ func (m *mockScaPlugin) BuildDepGraphsFromDir(
 		return m.err
 	}
 	for _, r := range m.results {
+		if r.ResolverMetadata != nil && r.ResolverMetadata.PluginName == "" {
+			meta := *r.ResolverMetadata
+			meta.PluginName = m.name
+			r.ResolverMetadata = &meta
+		}
 		if err := onGraph(r); err != nil {
 			return err
 		}
@@ -2282,6 +2287,30 @@ func TestBuildPluginOptions_DetectionDepth(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantDepth, opts.Global.DetectionDepth)
+		})
+	}
+}
+
+func Test_isMonitorJSONLBridgeInvocation(t *testing.T) {
+	uvResult := ecosystems.SCAResult{ResolverMetadata: &ecosystems.ResolverMetadata{PluginName: uv.PluginName}}
+	otherResult := ecosystems.SCAResult{ResolverMetadata: &ecosystems.ResolverMetadata{PluginName: "cargo"}}
+
+	for _, tt := range []struct {
+		name       string
+		results    []ecosystems.SCAResult
+		force      bool
+		file       string
+		wantBridge bool
+	}{
+		{name: "uv results with the bridge flags", results: []ecosystems.SCAResult{uvResult, uvResult}, force: true, file: "uv.lock", wantBridge: true},
+		{name: "no workspace flag", results: []ecosystems.SCAResult{uvResult}, file: "uv.lock"},
+		{name: "no target file", results: []ecosystems.SCAResult{uvResult}, force: true},
+		{name: "no results", force: true, file: "uv.lock"},
+		{name: "another plugin's result", results: []ecosystems.SCAResult{otherResult}, force: true, file: "uv.lock"},
+		{name: "a result without metadata", results: []ecosystems.SCAResult{{}}, force: true, file: "uv.lock"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.wantBridge, isMonitorJSONLBridgeInvocation(tt.results, tt.force, tt.file))
 		})
 	}
 }

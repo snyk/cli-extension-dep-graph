@@ -25,7 +25,7 @@ func TestReportUvVersion_AddsTheVersionToCLIAnalyticsOnce(t *testing.T) {
 	recorder := &recordingAnalytics{}
 	ictx.EXPECT().GetAnalytics().Return(recorder).Times(1)
 
-	ReportUvVersion(ictx)("0.12.22")
+	reportUvVersion(ictx)("0.12.22")
 
 	assert.Equal(t, []string{"uvVersion=0.12.22"}, recorder.calls)
 }
@@ -34,5 +34,5 @@ func TestReportUvVersion_ToleratesNilAnalytics(t *testing.T) {
 	ictx := gafmocks.NewMockInvocationContext(gomock.NewController(t))
 	ictx.EXPECT().GetAnalytics().Return(nil).Times(1)
 
-	assert.NotPanics(t, func() { ReportUvVersion(ictx)("0.12.22") })
+	assert.NotPanics(t, func() { reportUvVersion(ictx)("0.12.22") })
 }
