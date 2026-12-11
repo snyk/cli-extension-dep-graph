@@ -173,6 +173,36 @@ func TestPluginRegistry_Uv_RegisteredForSBOMResolutionWhenFlagOff(t *testing.T) 
 	assert.Equal(t, []string{"uv"}, pluginNames(r.plugins))
 }
 
+func TestPluginRegistry_Uv_BuiltOnlyWhenGatePasses(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		configure  func(configuration.Configuration)
+		wantBuilds int
+	}{
+		{name: "gate closed", configure: func(configuration.Configuration) {}, wantBuilds: 0},
+		{name: "flag set", configure: func(c configuration.Configuration) { c.Set(FlagUvResolver.Key, true) }, wantBuilds: 1},
+		{name: "use-sbom-resolution set", configure: func(c configuration.Configuration) { c.Set(configkeys.UseSBOMResolution, true) }, wantBuilds: 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			ictx := gafmocks.NewMockInvocationContext(ctrl)
+			networkAccess := gafmocks.NewMockNetworkAccess(ctrl)
+			cfg := configuration.New()
+			tt.configure(cfg)
+			nopLogger := zerolog.Nop()
+
+			ictx.EXPECT().GetConfiguration().Return(cfg).AnyTimes()
+			ictx.EXPECT().GetNetworkAccess().Return(networkAccess).AnyTimes()
+			networkAccess.EXPECT().GetHttpClient().Return(&http.Client{}).AnyTimes()
+			// Registry construction reads the logger only to build the uv plugin.
+			ictx.EXPECT().GetEnhancedLogger().Return(&nopLogger).Times(tt.wantBuilds)
+
+			_, err := NewDefaultPluginRegistry(ictx)
+			require.NoError(t, err)
+		})
+	}
+}
+
 func pluginNames(plugins []ecosystems.SCAPlugin) []string {
 	names := make([]string, len(plugins))
 	for i, p := range plugins {

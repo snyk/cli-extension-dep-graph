@@ -75,9 +75,10 @@ func NewDefaultPluginRegistry(ictx workflow.InvocationContext) (*PluginRegistry,
 		return nil, fmt.Errorf("failed to register dotnet plugin: %w", err)
 	}
 	// python: use-sbom-resolution marks a caller that already routed the project to uv, so the flag is not asked again.
-	uvGate := withAnyConfigEnabled(FlagUvResolver.Key, configkeys.UseSBOMResolution)
-	if err := r.register(newUvPlugin(ictx), uvGate, withPluginDependencies(bazelPluginName)); err != nil {
-		return nil, fmt.Errorf("failed to register uv plugin: %w", err)
+	if anyConfigEnabled(cfg, FlagUvResolver.Key, configkeys.UseSBOMResolution) {
+		if err := r.register(newUvPlugin(ictx), withPluginDependencies(bazelPluginName)); err != nil {
+			return nil, fmt.Errorf("failed to register uv plugin: %w", err)
+		}
 	}
 
 	return r, nil

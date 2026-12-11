@@ -1,5 +1,7 @@
 package orchestrator
 
+import "github.com/snyk/go-application-framework/pkg/configuration"
+
 type registerOpt func(*PluginRegistry, *pluginEntry)
 
 func withFeatureFlagCheck(flag flag) registerOpt {
@@ -17,15 +19,12 @@ func withPluginDependencies(deps ...string) registerOpt {
 	}
 }
 
-// withAnyConfigEnabled skips the plugin unless at least one of the keys is set.
-func withAnyConfigEnabled(keys ...string) registerOpt {
-	return func(reg *PluginRegistry, entry *pluginEntry) {
-		cfg := reg.ictx.GetConfiguration()
-		for _, key := range keys {
-			if cfg.GetBool(key) {
-				return
-			}
+// anyConfigEnabled reports whether at least one of the keys is set.
+func anyConfigEnabled(cfg configuration.Configuration, keys ...string) bool {
+	for _, key := range keys {
+		if cfg.GetBool(key) {
+			return true
 		}
-		entry.skip = true
 	}
+	return false
 }
