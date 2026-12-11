@@ -1088,3 +1088,43 @@ func createFiles(t *testing.T, files ...string) string {
 
 	return tmpDir
 }
+
+// The export goes to the Snyk API on every scan, so a URL in it must carry no
+// credentials, query or fragment. The credential is built at run time so that
+// secret scanners do not flag the fixture.
+func TestBuildFindings_RedactsExportURLsBeforeConversion(t *testing.T) {
+	secret := "tok" + "en-value"
+	creds := "user:" + secret + "@"
+	sbom := Sbom(`{
+		"bomFormat": "CycloneDX",
+		"specVersion": "1.5",
+		"metadata": {
+			"component": {
+				"name": "test-package",
+				"version": "1.0.0",
+				"properties": [{"name": "uv:package:is_project_root", "value": "true"}]
+			}
+		},
+		"components": [{
+			"name": "pkg",
+			"version": "1.0",
+			"purl": "pkg:pypi/pkg@1.0?download_url=https://user:` + secret + `%40feed.example/pkg-1.0-py3-none-any.whl%3Ftoken%3D` + secret + `&x%3D1",
+			"externalReferences": [{
+				"type": "distribution",
+				"url": "https://` + creds + `feed.example/pkg-1.0-py3-none-any.whl?token=` + secret + `",
+				"hashes": [{"alg": "SHA-256", "content": "abc"}]
+			}]
+		}]
+	}`)
+	converter := mockConverter(createTestDepGraph("test-package", "1.0.0"))
+	plugin := NewPlugin(&MockClient{}, converter, "")
+
+	_, err := collectBuildResults(context.Background(), plugin, sbom, "uv.lock", ".", ecosystems.NewPluginOptions(), testLogger)
+
+	require.NoError(t, err)
+	require.Len(t, converter.CalledSBOMs, 1)
+	sent := string(converter.CalledSBOMs[0])
+	assert.NotContains(t, sent, secret)
+	assert.Contains(t, sent, `"pkg:pypi/pkg@1.0?download_url=https://feed.example/pkg-1.0-py3-none-any.whl"`)
+	assert.Contains(t, sent, `"url":"https://feed.example/pkg-1.0-py3-none-any.whl"`)
+}
