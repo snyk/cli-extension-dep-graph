@@ -579,3 +579,13 @@ func writeAssets(t *testing.T, dir, content string) {
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
 }
+
+func Test_buildSCAPlugins_runsUvOnceWhenUvFlagIsOn(t *testing.T) {
+	tc := setupTestContext(t, false)
+	tc.config.Set(orchestrator.FlagUvResolver.Key, true)
+
+	plugins, buildErr := buildSCAPlugins(tc.invocationContext, nil, "")
+	require.NoError(t, buildErr)
+
+	assert.Equal(t, []string{"native", "uv", "legacycli"}, pluginNames(plugins))
+}

@@ -62,28 +62,15 @@ func buildSCAPlugins(
 	converter *remoteconv.RemoteSBOMConverter,
 	remoteRepoURL string,
 ) ([]ecosystems.SCAPlugin, error) {
-	registry, err := orchestrator.NewDefaultPluginRegistry(ctx)
+	registry, err := orchestrator.NewDefaultPluginRegistry(ctx, orchestrator.WithoutUv())
 	if err != nil {
 		return nil, fmt.Errorf("building native plugins: %w", err)
 	}
 	return []ecosystems.SCAPlugin{
 		registry.NativePlugin(),
-		uv.NewPlugin(uv.NewClient(), converter, remoteRepoURL, uv.WithVersionObserver(reportUvVersion(ctx))),
+		orchestrator.NewUvPlugin(ctx, converter, remoteRepoURL),
 		newLegacyPlugin(ctx),
 	}, nil
-}
-
-// analyticsExtensionUvVersion is a CLI analytics field, kept apart from the
-// resolver metadata key so changing one doesn't change the other.
-const analyticsExtensionUvVersion = "uvVersion"
-
-// reportUvVersion adds the uv version to CLI analytics, skipping a missing sink.
-func reportUvVersion(ctx gafworkflow.InvocationContext) func(string) {
-	return func(version string) {
-		if a := ctx.GetAnalytics(); a != nil {
-			a.AddExtensionStringValue(analyticsExtensionUvVersion, version)
-		}
-	}
 }
 
 // newLegacyPlugin builds the legacy fallback in the graph mode the caller asked for.

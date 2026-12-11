@@ -142,6 +142,48 @@ func TestPluginRegistry_DefaultRegistryOrder_WithFeatureFlags(t *testing.T) {
 	}
 }
 
+func TestPluginRegistry_Uv_RegisteredLastBehindFlag(t *testing.T) {
+	ictx := setupMockInvocationContextWithConfig(t, func(cfg configuration.Configuration) {
+		cfg.Set(FlagBazelResolver.Key, true)
+		cfg.Set(FlagCargoResolver.Key, true)
+		cfg.Set(FlagUvResolver.Key, true)
+	})
+	r, err := NewDefaultPluginRegistry(ictx)
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"bazel", "cargo", "uv"}, pluginNames(r.plugins))
+}
+
+func TestPluginRegistry_Uv_SkippedWhenFlagOff(t *testing.T) {
+	r, err := NewDefaultPluginRegistry(setupMockInvocationContext(t))
+	require.NoError(t, err)
+
+	assert.NotContains(t, pluginNames(r.plugins), "uv")
+}
+
+func TestPluginRegistry_WithoutUv_SkipsUvEvenWhenFlagOn(t *testing.T) {
+	ictx := setupMockInvocationContextWithConfig(t, func(cfg configuration.Configuration) {
+		cfg.Set(FlagUvResolver.Key, true)
+	})
+	r, err := NewDefaultPluginRegistry(ictx, WithoutUv())
+	require.NoError(t, err)
+
+	assert.NotContains(t, pluginNames(r.plugins), "uv")
+}
+
+func TestFlagUvResolver_NotInAllFlags(t *testing.T) {
+	assert.NotContains(t, GetAllFlags(), FlagUvResolver.Key,
+		"consumers already register this key; GetAllFlags must not register it twice")
+}
+
+func pluginNames(plugins []ecosystems.SCAPlugin) []string {
+	names := make([]string, len(plugins))
+	for i, p := range plugins {
+		names[i] = p.GetName()
+	}
+	return names
+}
+
 func TestPluginRegistry_DefaultRegistryHasNoCircularDependencies(t *testing.T) {
 	// This test ensures NewDefaultPluginRegistry doesn't error due to circular dependencies
 	r, err := NewDefaultPluginRegistry(setupMockInvocationContext(t))

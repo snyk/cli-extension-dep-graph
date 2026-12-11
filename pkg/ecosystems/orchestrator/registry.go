@@ -36,7 +36,25 @@ type PluginRegistry struct {
 	plugins []ecosystems.SCAPlugin
 }
 
-func NewDefaultPluginRegistry(ictx workflow.InvocationContext) (*PluginRegistry, error) {
+// RegistryOption customizes NewDefaultPluginRegistry.
+type RegistryOption func(*registryOptions)
+
+type registryOptions struct {
+	skipUv bool
+}
+
+// WithoutUv leaves uv out of the registry. The SBOM flow runs uv itself, ungated,
+// so a registered uv would resolve the same lockfiles twice.
+func WithoutUv() RegistryOption {
+	return func(o *registryOptions) { o.skipUv = true }
+}
+
+func NewDefaultPluginRegistry(ictx workflow.InvocationContext, opts ...RegistryOption) (*PluginRegistry, error) {
+	var regOpts registryOptions
+	for _, opt := range opts {
+		opt(&regOpts)
+	}
+
 	r := &PluginRegistry{
 		ictx:    ictx,
 		entries: make([]pluginEntry, 0),
@@ -72,6 +90,12 @@ func NewDefaultPluginRegistry(ictx workflow.InvocationContext) (*PluginRegistry,
 	// dotnet
 	if err := r.register(nuget.Plugin{}, withFeatureFlagCheck(FlagDotnetResolver), withPluginDependencies(bazelPluginName)); err != nil {
 		return nil, fmt.Errorf("failed to register dotnet plugin: %w", err)
+	}
+	// python
+	if !regOpts.skipUv {
+		if err := r.register(newRegistryUvPlugin(ictx), withFeatureFlagCheck(FlagUvResolver), withPluginDependencies(bazelPluginName)); err != nil {
+			return nil, fmt.Errorf("failed to register uv plugin: %w", err)
+		}
 	}
 
 	return r, nil
