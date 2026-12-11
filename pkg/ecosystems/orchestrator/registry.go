@@ -8,6 +8,7 @@ import (
 	"github.com/snyk/go-application-framework/pkg/configuration"
 	"github.com/snyk/go-application-framework/pkg/workflow"
 
+	"github.com/snyk/cli-extension-dep-graph/v2/pkg/configkeys"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/bazel"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/dotnet/nuget"
@@ -72,6 +73,12 @@ func NewDefaultPluginRegistry(ictx workflow.InvocationContext) (*PluginRegistry,
 	// dotnet
 	if err := r.register(nuget.Plugin{}, withFeatureFlagCheck(FlagDotnetResolver), withPluginDependencies(bazelPluginName)); err != nil {
 		return nil, fmt.Errorf("failed to register dotnet plugin: %w", err)
+	}
+	// python: use-sbom-resolution marks a caller that already routed the project to uv, so the flag is not asked again.
+	if anyConfigEnabled(cfg, FlagUvResolver.Key, configkeys.UseSBOMResolution) {
+		if err := r.register(newUvPlugin(ictx), withPluginDependencies(bazelPluginName)); err != nil {
+			return nil, fmt.Errorf("failed to register uv plugin: %w", err)
+		}
 	}
 
 	return r, nil

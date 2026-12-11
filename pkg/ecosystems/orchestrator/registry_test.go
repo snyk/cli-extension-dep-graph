@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/snyk/cli-extension-dep-graph/v2/pkg/configkeys"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/logger"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/identity"
@@ -131,15 +132,83 @@ func TestPluginRegistry_DefaultRegistryOrder_WithFeatureFlags(t *testing.T) {
 		cfg.Set(FlagNewGradleResolver.Key, true)
 		cfg.Set(FlagCargoResolver.Key, true)
 		cfg.Set(FlagDotnetResolver.Key, true)
+		cfg.Set(FlagUvResolver.Key, true)
 	})
 	r, err := NewDefaultPluginRegistry(ictx)
 	require.NoError(t, err)
 
-	require.Len(t, r.plugins, 6)
-	expectedOrder := []string{"bazel", "bun", "pnpm", "gradle", "cargo", "dotnet"}
+	require.Len(t, r.plugins, 7)
+	expectedOrder := []string{"bazel", "bun", "pnpm", "gradle", "cargo", "dotnet", "uv"}
 	for i, plugin := range r.plugins {
 		assert.Equal(t, expectedOrder[i], plugin.GetName())
 	}
+}
+
+func TestPluginRegistry_Uv_RegisteredLastBehindFlag(t *testing.T) {
+	ictx := setupMockInvocationContextWithConfig(t, func(cfg configuration.Configuration) {
+		cfg.Set(FlagBazelResolver.Key, true)
+		cfg.Set(FlagCargoResolver.Key, true)
+		cfg.Set(FlagUvResolver.Key, true)
+	})
+	r, err := NewDefaultPluginRegistry(ictx)
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"bazel", "cargo", "uv"}, pluginNames(r.plugins))
+}
+
+func TestPluginRegistry_Uv_SkippedWhenFlagOff(t *testing.T) {
+	r, err := NewDefaultPluginRegistry(setupMockInvocationContext(t))
+	require.NoError(t, err)
+
+	assert.NotContains(t, pluginNames(r.plugins), "uv")
+}
+
+func TestPluginRegistry_Uv_RegisteredForSBOMResolutionWhenFlagOff(t *testing.T) {
+	ictx := setupMockInvocationContextWithConfig(t, func(cfg configuration.Configuration) {
+		cfg.Set(configkeys.UseSBOMResolution, true)
+	})
+	r, err := NewDefaultPluginRegistry(ictx)
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"uv"}, pluginNames(r.plugins))
+}
+
+func TestPluginRegistry_Uv_BuiltOnlyWhenGatePasses(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		configure  func(configuration.Configuration)
+		wantBuilds int
+	}{
+		{name: "gate closed", configure: func(configuration.Configuration) {}, wantBuilds: 0},
+		{name: "flag set", configure: func(c configuration.Configuration) { c.Set(FlagUvResolver.Key, true) }, wantBuilds: 1},
+		{name: "use-sbom-resolution set", configure: func(c configuration.Configuration) { c.Set(configkeys.UseSBOMResolution, true) }, wantBuilds: 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			ictx := gafmocks.NewMockInvocationContext(ctrl)
+			networkAccess := gafmocks.NewMockNetworkAccess(ctrl)
+			cfg := configuration.New()
+			tt.configure(cfg)
+			nopLogger := zerolog.Nop()
+
+			ictx.EXPECT().GetConfiguration().Return(cfg).AnyTimes()
+			ictx.EXPECT().GetNetworkAccess().Return(networkAccess).AnyTimes()
+			networkAccess.EXPECT().GetHttpClient().Return(&http.Client{}).AnyTimes()
+			// Registry construction reads the logger only to build the uv plugin.
+			ictx.EXPECT().GetEnhancedLogger().Return(&nopLogger).Times(tt.wantBuilds)
+
+			_, err := NewDefaultPluginRegistry(ictx)
+			require.NoError(t, err)
+		})
+	}
+}
+
+func pluginNames(plugins []ecosystems.SCAPlugin) []string {
+	names := make([]string, len(plugins))
+	for i, p := range plugins {
+		names[i] = p.GetName()
+	}
+	return names
 }
 
 func TestPluginRegistry_DefaultRegistryHasNoCircularDependencies(t *testing.T) {
