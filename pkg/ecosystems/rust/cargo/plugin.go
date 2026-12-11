@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems"
@@ -397,19 +396,12 @@ func (p Plugin) discoverLockFiles(
 		return files, nil
 
 	default:
-		// Check root directory only; return empty (not an error) if Cargo.lock is absent.
-		rootLock := filepath.Join(dir, cargoLockFile)
-		if !fileExists(rootLock) {
-			return nil, nil
+		files, err := discovery.FindRootFile(ctx, log, dir, cargoLockFile)
+		if err != nil {
+			return nil, fmt.Errorf("finding the root Cargo.lock: %w", err)
 		}
-
-		return []discovery.FindResult{{Path: rootLock, RelPath: cargoLockFile}}, nil
+		return files, nil
 	}
-}
-
-func fileExists(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && !info.IsDir()
 }
 
 // getExecutor returns the configured executor or the production cargoCmdExecutor.

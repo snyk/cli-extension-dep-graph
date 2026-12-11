@@ -354,3 +354,10 @@ func pkgIDs(pkgs []godepgraph.Pkg) []string {
 	}
 	return ids
 }
+
+func TestPlugin_DiscoverLockFiles_RejectsSymlinkedRootLockfile(t *testing.T) {
+	scatest.RequireRejectsSymlinkedManifest(t, cargoLockFile, func(dir string) error {
+		_, err := Plugin{}.discoverLockFiles(t.Context(), logger.Nop(), dir, ecosystems.NewPluginOptions())
+		return err
+	})
+}
