@@ -39,6 +39,10 @@ func getFlagSet() *pflag.FlagSet {
 	flagSet.String(workflow.FlagPythonSkipUnresolved, "", "Skip Python packages that cannot be found in the environment.")
 	flagSet.String(workflow.FlagPythonPackageManager, "", `Add --package-manager=pip to your command if the file name is not "requirements.txt".`)
 	flagSet.String(workflow.FlagStrictOutOfSync, "true", "Prevent testing out-of-sync lockfiles.")
+	flagSet.String(workflow.FlagSwiftCleanupBuildDir, "", "Use --swift-cleanup-build-dir=false to keep the Swift .build folder in each package folder.")
+	if f := flagSet.Lookup(workflow.FlagSwiftCleanupBuildDir); f != nil {
+		f.NoOptDefVal = "true"
+	}
 	flagSet.Bool(workflow.FlagNugetAssetsProjectName, false,
 		"When you are monitoring a .NET project using NuGet PackageReference uses the project name in project.assets.json if found.")
 	flagSet.String(workflow.FlagNugetPkgsFolder, "", "Specify a custom path to the packages folder when using NuGet.")
