@@ -4,10 +4,13 @@
 package pip
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
+	"github.com/snyk/error-catalog-golang-public/snyk_errors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -97,4 +100,29 @@ func TestPlugin_DiscoverRequirementsFiles_HonorsExcludePaths(t *testing.T) {
 		"discovery must skip the path supplied via opts.Global.ExcludePaths")
 	assert.Contains(t, rels, "requirements.txt")
 	assert.Contains(t, rels, "b/requirements.txt")
+}
+
+func TestPlugin_DiscoverRequirementsFiles_RejectsSymlinkedRequirements(t *testing.T) {
+	tmpDir := t.TempDir()
+	realPath := filepath.Join(tmpDir, "real-requirements.txt")
+	require.NoError(t, os.WriteFile(realPath, []byte(""), 0o644))
+	realPath, err := filepath.EvalSymlinks(realPath)
+	require.NoError(t, err)
+	if err := os.Symlink(realPath, filepath.Join(tmpDir, "requirements.txt")); err != nil {
+		t.Skipf("symlinks not supported on this platform: %v", err)
+	}
+
+	tests := map[string]*ecosystems.SCAPluginOptions{
+		"explicit --file":     ecosystems.NewPluginOptions().WithTargetFile("requirements.txt"),
+		"default root lookup": ecosystems.NewPluginOptions(),
+	}
+	for name, opts := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, err := Plugin{}.discoverRequirementsFiles(t.Context(), logger.Nop(), tmpDir, opts)
+			var snykErr snyk_errors.Error
+			require.True(t, errors.As(err, &snykErr), "error should be a catalog error")
+			assert.Contains(t, snykErr.Detail, "symbolic link")
+			assert.Contains(t, snykErr.Detail, strconv.Quote(realPath))
+		})
+	}
 }

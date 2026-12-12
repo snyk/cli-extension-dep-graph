@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	snykecosystems "github.com/snyk/error-catalog-golang-public/opensource/ecosystems"
+
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/logger"
 )
 
@@ -31,7 +33,10 @@ type findOptions struct {
 // FindOption is a functional option for configuring file discovery.
 type FindOption func(*findOptions)
 
-// WithTargetFile adds a specific file to find.
+// WithTargetFile adds a specific file to find. A target is rejected with an
+// error naming the real path to pass instead when any component from the root
+// down to the target is a symbolic link; a target outside the root only has its
+// final component checked.
 func WithTargetFile(file string) FindOption {
 	return func(o *findOptions) {
 		o.targetFiles = append(o.targetFiles, file)
@@ -108,6 +113,10 @@ type FindResult struct {
 // Exclude pattern filters out directories and files from both modes.
 // Returns a deduplicated list of matching files.
 //
+// Symbolic links are never followed: the glob walk skips them, and a symlinked
+// root or a target with a symlink at or below the root is an error. Symlinks in
+// the directories above the root are allowed.
+//
 // The search can be canceled via the context.
 func FindFiles(ctx context.Context, log logger.Logger, rootDir string, options ...FindOption) ([]FindResult, error) {
 	if log == nil {
@@ -131,6 +140,11 @@ func FindFiles(ctx context.Context, log logger.Logger, rootDir string, options .
 	absRoot, err := filepath.Abs(rootDir)
 	if err != nil {
 		return nil, fmt.Errorf("failed to resolve absolute path for %s: %w", rootDir, err)
+	}
+
+	cleanRoot := filepath.Clean(rootDir)
+	if err := rejectSymlinks(filepath.Dir(cleanRoot), cleanRoot); err != nil {
+		return nil, err
 	}
 
 	log.Debug(ctx, "Starting file discovery",
@@ -218,6 +232,9 @@ func findTargetFile(ctx context.Context, log logger.Logger, absRoot, targetFile 
 	}
 	targetPath = filepath.Clean(targetPath)
 
+	if err := rejectSymlinks(absRoot, targetPath); err != nil {
+		return FindResult{}, err
+	}
 	info, err := os.Stat(targetPath)
 	if err != nil {
 		return FindResult{}, fmt.Errorf("target file %s not found: %w", targetFile, err)
@@ -247,6 +264,29 @@ func findTargetFile(ctx context.Context, log logger.Logger, absRoot, targetFile 
 	}, nil
 }
 
+// rejectSymlinks returns an error for the first symlink on the way from
+// absRoot down to path, so a symlinked parent cannot smuggle in files from
+// elsewhere. A path outside absRoot only has its final component checked. A
+// dangling link must be rejected here rather than reported as not found.
+func rejectSymlinks(absRoot, path string) error {
+	rel, err := filepath.Rel(absRoot, path)
+	if err != nil || !filepath.IsLocal(rel) {
+		absRoot, rel = filepath.Dir(path), filepath.Base(path)
+	}
+	cur := absRoot
+	for _, segment := range strings.Split(rel, string(filepath.Separator)) {
+		cur = filepath.Join(cur, segment)
+		if info, err := os.Lstat(cur); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+			msg := fmt.Sprintf("Path %q is a symbolic link; Snyk does not follow symbolic links.", cur)
+			if realPath, err := filepath.EvalSymlinks(cur); err == nil {
+				msg = fmt.Sprintf("%s Use the real path instead: %q", msg, realPath)
+			}
+			return snykecosystems.NewUnprocessableFileError(msg)
+		}
+	}
+	return nil
+}
+
 // walkDirectory traverses the directory tree and finds files matching the include pattern.
 func walkDirectory(ctx context.Context, log logger.Logger, absRoot string, opts *findOptions) ([]FindResult, error) {
 	// Pre-allocate with reasonable capacity to reduce allocations
@@ -268,6 +308,13 @@ func walkDirectory(ctx context.Context, log logger.Logger, absRoot string, opts 
 		relPath, err := filepath.Rel(absRoot, path)
 		if err != nil {
 			log.Error(ctx, "Failed to compute relative path", logger.Attr(logKeyPath, path), logger.Err(err))
+			return nil
+		}
+
+		// WalkDir reports a symlink to a directory as a non-directory entry, so
+		// this also keeps the walk from ever descending through one.
+		if d.Type()&fs.ModeSymlink != 0 {
+			log.Debug(ctx, "Skipping symbolic link", logger.Attr(logKeyPath, relPath))
 			return nil
 		}
 
