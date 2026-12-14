@@ -4,6 +4,7 @@
 package pip
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -276,29 +277,31 @@ func assertCatalogCode(t *testing.T, err error, code string) {
 // and without component metadata, and python3, python and pip are not used.
 func TestPlugin_Command(t *testing.T) {
 	for _, include := range []bool{true, false} {
-		dir := t.TempDir()
-		writeFile(t, filepath.Join(dir, "requirements.txt"), "alpha==1.0\n")
-		defaultLog := fakePython(t, reportJSON(`{"url":"https://h/a.whl"}`))
-		argsLog := fakeInterpreter(t, "python3.11", "echo '"+reportJSON(`{"url":"https://h/a.whl"}`)+"'")
+		t.Run(fmt.Sprintf("component metadata %t", include), func(t *testing.T) {
+			dir := t.TempDir()
+			writeFile(t, filepath.Join(dir, "requirements.txt"), "alpha==1.0\n")
+			defaultLog := fakePython(t, reportJSON(`{"url":"https://h/a.whl"}`))
+			argsLog := fakeInterpreter(t, "python3.11", "echo '"+reportJSON(`{"url":"https://h/a.whl"}`)+"'")
 
-		flags := []string{"--command=python3.11"}
-		if include {
-			flags = append(flags, "--include-component-metadata")
-		}
-		opts, err := ecosystems.NewPluginOptionsFromRawFlags(flags)
-		require.NoError(t, err)
+			flags := []string{"--command=python3.11"}
+			if include {
+				flags = append(flags, "--include-component-metadata")
+			}
+			opts, err := ecosystems.NewPluginOptionsFromRawFlags(flags)
+			require.NoError(t, err)
 
-		results, err := scatest.Run(t.Context(), Plugin{}, logger.Nop(), dir, opts)
-		require.NoError(t, err)
-		require.Len(t, results, 1)
-		require.NoError(t, results[0].Error)
-		assert.Equal(t, "3.11.9", results[0].ResolverMetadata.VersionBuildInfo[metadata.PythonVersion])
+			results, err := scatest.Run(t.Context(), Plugin{}, logger.Nop(), dir, opts)
+			require.NoError(t, err)
+			require.Len(t, results, 1)
+			require.NoError(t, results[0].Error)
+			assert.Equal(t, "3.11.9", results[0].ResolverMetadata.VersionBuildInfo[metadata.PythonVersion])
 
-		calls := loggedCalls(t, argsLog)
-		require.Len(t, calls, 2)
-		assert.Contains(t, calls[0], " python3.11 --version")
-		assert.Contains(t, calls[1], " python3.11 -m pip install --dry-run")
-		assert.NoFileExists(t, defaultLog, "python3, python and pip are not run")
+			calls := loggedCalls(t, argsLog)
+			require.Len(t, calls, 2)
+			assert.Contains(t, calls[0], " python3.11 --version")
+			assert.Contains(t, calls[1], " python3.11 -m pip install --dry-run")
+			assert.NoFileExists(t, defaultLog, "python3, python and pip are not run")
+		})
 	}
 }
 
@@ -359,6 +362,9 @@ func TestPlugin_CommandWithoutPip(t *testing.T) {
 	require.Len(t, results, 1)
 	require.Error(t, results[0].Error)
 	assertCatalogCode(t, results[0].Error, "SNYK-OS-PYTHON-0009")
+	var catalogErr snyk_errors.Error
+	require.ErrorAs(t, results[0].Error, &catalogErr)
+	assert.Contains(t, catalogErr.Detail, "pip is not installed")
 }
 
 // Legacy runs --command through a shell only on Windows, where `py -3` is two
