@@ -19,6 +19,6 @@ The legacy plugin passed these arguments to its own script rather than to pip, s
 
 ## `--command`
 
-The pip resolver runs `<command> -m pip` and probes `<command> --version`, so `--command=python3.11` picks the interpreter that evaluates environment markers and `Requires-Python`. On Windows the value is split on whitespace (`py -3`), as legacy runs it through a shell there. A command that cannot run, or has no pip, fails the scan; the resolver does not fall back to `python3` or `python`.
+The pip resolver runs `<command> -m pip` and probes `<command> --version`, so `--command=python3.11` picks the interpreter that evaluates environment markers and `Requires-Python`. A relative path is resolved from the CLI's working directory. On Windows the value is split on whitespace outside double quotes (`py -3`), as legacy runs it through a shell there. A command that cannot run, or has no pip, fails the scan; the resolver does not fall back to `python3` or `python`.
 
 The pipenv and uv resolvers ignore it: the legacy plugin ran a Pipfile through `pipenv run python`, and uv never runs Python.
