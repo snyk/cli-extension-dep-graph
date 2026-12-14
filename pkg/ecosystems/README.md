@@ -382,6 +382,39 @@ Every resolver that honours them gets all of them, so with `--all-projects` in a
 
 Both option builders, `NewPluginOptionsFromRawFlags` (`pkg/ecosystems/options.go`) and `buildPluginOptions` (`pkg/depgraph/sbom_resolution.go`), put the arguments after the first `--` on `options.Global.BuildToolArgs`. It is nil when there is no `--`, or nothing after it. Each plugin decides where the arguments go in its invocation, relative to its own. The Gradle plugin appends them unchecked, as legacy does; see `buildExtraArgs` in the [Gradle plugin](./gradle/).
 
+## Component metadata
+
+`--include-component-metadata` adds hash and distribution URL labels to dep-graph nodes. sbom-export turns those labels into SBOM hashes and distribution references. The flag is off by default. `NewPluginOptionsFromRawFlags` and `buildPluginOptions` set `options.Global.IncludeComponentMetadata` from it, and the legacy CLI is given the same flag.
+
+```
+snyk test --include-component-metadata
+```
+
+```go
+options := ecosystems.NewPluginOptions().WithIncludeComponentMetadata(true)
+```
+
+Labels sit on `node.info.labels`. Every hash on a node describes the same artifact as its `distribution:url`.
+
+| Label | Value |
+|-------|-------|
+| `hash:<algorithm>` | Lowercase hex digest. Accepted algorithms are `md5`, `sha-1`, `sha-256`, `sha-384`, `sha-512`, `sha3-256`, `sha3-384` and `sha3-512`. Spellings such as `sha256` or `SHA-512` are rewritten to that form. A digest of the wrong width is dropped. |
+| `distribution:url` | Absolute `http` or `https` URL of the file the hashes describe, or of the feed index when no file URL can be built. Credentials, the query string and the fragment are removed, and the host is lowercased. A MyGet URL shaped `/F/<feed>/auth/<key>/` is dropped. |
+
+`ApplyTo` adds nothing when the node already has a hash or a distribution URL, so two artifacts are never mixed. Cargo and uv leave the graph unlabelled when the lockfile or export cannot be read. .NET omits labels for a package whose `.nupkg` is not on disk. None of these cases fail the scan, and the flag does not turn a resolver failure into success.
+
+| Ecosystem | What is labelled | What is left out |
+|-----------|------------------|------------------|
+| Cargo | Registry crates. The hash is the `Cargo.lock` checksum (SHA-256 of the `.crate`). crates.io, and a sparse alternative registry whose cached `config.json` copies agree on a `dl` value, also get a download URL. | Git and path packages, workspace members, and a name and version locked from more than one source. An alternative registry with a git index has no URL. An unreadable lockfile yields no labels. |
+| .NET | SHA-512 of the `.nupkg`, from NuGet's `.nupkg.sha512` sidecar or by hashing the file. nuget.org gets the flat-container file URL. Any other `http` or `https` feed gets its service index. The resolver does not call the feed. | Project references. A `packages.config` project gets the hash only, because that packages folder records no feed. A local or UNC folder has no URL. A relative global-packages path is skipped. |
+| pip, pipenv | The archive pip selected, taken from the dry-run report. | VCS and directory installs. A local archive keeps the hash only. A Pipfile VCS entry that pip resolved by name is left unlabelled, because that archive is not the source the Pipfile named. |
+| uv | The distribution file in the CycloneDX export, joined on the PEP 503 name and the exact version. Requires uv 0.12.5 or newer, the first release whose export hashes each distribution. | An older uv, or a version that cannot be read. A name and version whose components disagree on labels, including the root. Nodes already marked `pruned`. An export that cannot be read. |
+| Gradle, JS, Bazel | | The flag is ignored. |
+
+Two pip and pipenv constraints apply only while the flag is on. `--file` is claimed only for `requirements.txt` (pip) or a `Pipfile` (pipenv). Any other `--file` is left to the legacy plugin. pip runs in the scan root, or in the manifest's own directory for a nested manifest found by `--all-projects`, so `-e .` and bare paths resolve there. A Pipfile path entry whose path is missing, or is not a Python project, is left out of that install. Without the flag, path and file entries are resolved by name.
+
+Build the labels with [`componentmetadata`](./componentmetadata) (`AddHash`, `AddBase64Hash`, `AddDistributionURL`, `ApplyTo`). Do not write the keys by hand.
+
 ## Design Principles
 
 1. **Single Responsibility**: Each plugin focuses only on its ecosystem
