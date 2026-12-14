@@ -428,7 +428,8 @@ func pythonVersionUsing(interpreter []string, dir string) (string, error) {
 // execPythonVersion executes python --version and parses the output.
 // An empty dir runs it in the process's working directory.
 func execPythonVersion(pythonCmd []string, dir string) (string, error) {
-	cmd := exec.Command(pythonCmd[0], slices.Concat(pythonCmd[1:], []string{"--version"})...) //nolint:gosec,noctx // The interpreter is the user's own --command; no context here
+	args := slices.Concat(pythonCmd[1:], []string{"--version"})
+	cmd := exec.Command(pythonCmd[0], args...) //nolint:gosec,noctx // The interpreter is the user's own --command; no context here
 	cmd.Dir = dir
 	env, err := childenv.Environ(cmd.Dir)
 	if err != nil {
