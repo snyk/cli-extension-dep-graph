@@ -9,7 +9,7 @@ import (
 // GetAllFlags is what downstream consumers read to register these feature
 // flags with the flag service. A resolver missing from it is never gated per
 // org — its config key simply stays false everywhere — so every flag the
-// registry checks must appear here.
+// registry checks must appear here, except uv: see TestGetAllFlags_DoesNotExposeUv.
 func TestGetAllFlags_ExposesEveryRegisteredFlag(t *testing.T) {
 	flags := GetAllFlags()
 
@@ -19,4 +19,11 @@ func TestGetAllFlags_ExposesEveryRegisteredFlag(t *testing.T) {
 
 	assert.Len(t, flags, len(allFlags), "no flag should be dropped by key collision")
 	assert.Contains(t, flags, FlagDotnetResolver.Key)
+}
+
+// os-flows already registers the uv key with its remote flag name. A consumer
+// that copies GetAllFlags would overwrite that registration, so uv is
+// deliberately absent.
+func TestGetAllFlags_DoesNotExposeUv(t *testing.T) {
+	assert.NotContains(t, GetAllFlags(), FlagUvResolver.Key)
 }

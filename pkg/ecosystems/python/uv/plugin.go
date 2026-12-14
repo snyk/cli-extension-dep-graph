@@ -110,21 +110,8 @@ func (p Plugin) BuildDepGraphsFromDir(
 			log.Error(ctx, "Failed to build dependency graph", logger.Attr(logFieldLockFile, lockFilePath), logger.Err(err))
 			wrappedErr := fmt.Errorf("failed to build dependency graph for %s: %w", lockFilePath, err)
 
-			if emitErr := onGraph(scaecosystems.SCAResult{
-				ProjectDescriptor: identity.ProjectDescriptor{
-					Identity: identity.ProjectIdentity{
-						ProjectType: "uv",
-						TargetFile:  &lockFilePath,
-					},
-				},
-				ResolverMetadata: &scaecosystems.ResolverMetadata{
-					PluginName:           PluginName,
-					NormalisedTargetFile: lockFilePath,
-					// A failed export, often an old uv, is where the version matters most.
-					VersionBuildInfo: maps.Clone(scan.versionBuildInfo),
-				},
-				Error: wrappedErr,
-			}); emitErr != nil {
+			// A failed export, often an old uv, is where the version matters most.
+			if emitErr := onGraph(errorResult(lockFilePath, wrappedErr, scan.versionBuildInfo, claimedFiles(lockFileDir, nil))); emitErr != nil {
 				return emitErr
 			}
 			continue
@@ -158,10 +145,12 @@ func (p Plugin) buildResults(
 ) (int, error) {
 	parsedSbom, err := parseAndValidateSBOM(sbom)
 	if err != nil {
-		return 0, fmt.Errorf("failed to parse and validate sbom for %s: %w", lockFilePath, err)
+		wrappedErr := fmt.Errorf("failed to parse and validate sbom for %s: %w", lockFilePath, err)
+		return 1, onGraph(errorResult(lockFilePath, wrappedErr, scan.versionBuildInfo, claimedFiles(lockFileDir, nil)))
 	}
 
 	workspaceMember := selectedWorkspacePackage(options)
+	workspacePackages := extractWorkspacePackages(parsedSbom)
 
 	if !options.Global.AllProjects && !options.Global.ForceIncludeWorkspacePackages &&
 		workspaceMember == "" && !hasProjectRoot(parsedSbom) {
@@ -169,35 +158,27 @@ func (p Plugin) buildResults(
 		noRootErr := ecosystems.NewUvNoProjectRootError(
 			"Found uv workspace with no root project. To scan all workspace members use the --all-projects flag.",
 		)
-		return 1, onGraph(scaecosystems.SCAResult{
-			ProjectDescriptor: identity.ProjectDescriptor{
-				Identity: identity.ProjectIdentity{
-					ProjectType: "uv",
-					TargetFile:  &lockFilePath,
-				},
-			},
-			ResolverMetadata: &scaecosystems.ResolverMetadata{
-				PluginName:           PluginName,
-				NormalisedTargetFile: lockFilePath,
-				VersionBuildInfo:     maps.Clone(scan.versionBuildInfo),
-			},
-			Error: noRootErr,
-		})
+		return 1, onGraph(errorResult(lockFilePath, noRootErr, scan.versionBuildInfo, claimedFiles(lockFileDir, workspacePackages)))
 	}
 
 	metadata := extractMetadata(parsedSbom)
-	workspacePackages := extractWorkspacePackages(parsedSbom)
 
 	depGraphs, err := p.convertWithFallback(ctx, sbom, metadata, options.Global.ForceSingleGraph, log)
 	if err != nil {
-		return 0, fmt.Errorf("failed to convert sbom to dep-graphs for %s: %w", lockFilePath, err)
+		wrappedErr := fmt.Errorf("failed to convert sbom to dep-graphs for %s: %w", lockFilePath, err)
+		if ctx.Err() != nil {
+			return 0, wrappedErr
+		}
+		return 1, onGraph(errorResult(lockFilePath, wrappedErr, scan.versionBuildInfo, claimedFiles(lockFileDir, workspacePackages)))
 	}
 
 	if workspaceMember != "" {
 		depGraphs = filterDepGraphsByName(depGraphs, workspaceMember)
 		if len(depGraphs) == 0 {
 			log.Info(ctx, "Workspace package not found", logger.Attr("workspacePackage", workspaceMember), logger.Attr(logFieldLockFile, lockFilePath))
-			return 1, onGraph(workspacePackageNotFoundResult(workspaceMember, lockFilePath, scan.versionBuildInfo))
+			return 1, onGraph(workspacePackageNotFoundResult(
+				workspaceMember, lockFilePath, scan.versionBuildInfo, claimedFiles(lockFileDir, workspacePackages),
+			))
 		}
 	}
 
@@ -209,6 +190,10 @@ func (p Plugin) buildResults(
 	for _, depGraph := range depGraphs {
 		workspacePackage := findWorkspacePackage(depGraph, workspacePackages)
 		result := buildSCAResult(depGraph, lockFileDir, workspacePackage, scan.versionBuildInfo)
+		if workspaceMember != "" {
+			// Only one member is reported; the rest of the workspace is still uv's to claim.
+			result.ProcessedFiles = unionFiles(result.ProcessedFiles, claimedFiles(lockFileDir, workspacePackages))
+		}
 		if emitErr := onGraph(result); emitErr != nil {
 			return emitted, emitErr
 		}
@@ -389,7 +374,18 @@ func filterDepGraphsByName(depGraphs []*depgraph.DepGraph, name string) []*depgr
 
 // workspacePackageNotFoundResult builds a single errored result for a requested
 // workspace member that is not present in the exported workspace.
-func workspacePackageNotFoundResult(pkg, lockFilePath string, versionBuildInfo map[string]string) scaecosystems.SCAResult {
+func workspacePackageNotFoundResult(pkg, lockFilePath string, versionBuildInfo map[string]string, processedFiles []string) scaecosystems.SCAResult {
+	return errorResult(
+		lockFilePath,
+		clierrors.NewGeneralSCAFailureError(fmt.Sprintf("Workspace package '%s' not found.", pkg)),
+		versionBuildInfo,
+		processedFiles,
+	)
+}
+
+// errorResult reports a failed lockfile. processedFiles keeps later plugins
+// from scanning the same project again.
+func errorResult(lockFilePath string, err error, versionBuildInfo map[string]string, processedFiles []string) scaecosystems.SCAResult {
 	return scaecosystems.SCAResult{
 		ProjectDescriptor: identity.ProjectDescriptor{
 			Identity: identity.ProjectIdentity{
@@ -402,8 +398,40 @@ func workspacePackageNotFoundResult(pkg, lockFilePath string, versionBuildInfo m
 			NormalisedTargetFile: lockFilePath,
 			VersionBuildInfo:     maps.Clone(versionBuildInfo),
 		},
-		Error: clierrors.NewGeneralSCAFailureError(fmt.Sprintf("Workspace package '%s' not found.", pkg)),
+		ProcessedFiles: processedFiles,
+		Error:          err,
 	}
+}
+
+// claimedFiles lists the files uv owns for the project in lockFileDir and for
+// each workspace member, the same set a successful result claims.
+func claimedFiles(lockFileDir string, members []WorkspacePackage) []string {
+	dirs := make([]string, 0, 1+len(members))
+	dirs = append(dirs, lockFileDir)
+	for _, m := range members {
+		dirs = append(dirs, filepath.Join(lockFileDir, m.Path))
+	}
+	files := make([]string, 0, 3*len(dirs))
+	for _, dir := range dirs {
+		for _, name := range []string{LockFileName, PyprojectTomlFileName, RequirementsTxtFileName} {
+			files = append(files, filepath.Join(dir, name))
+		}
+	}
+	return unionFiles(files, nil)
+}
+
+// unionFiles returns a then b without duplicates, keeping first-seen order.
+func unionFiles(a, b []string) []string {
+	seen := make(map[string]struct{}, len(a)+len(b))
+	out := make([]string, 0, len(a)+len(b))
+	for _, f := range append(append([]string{}, a...), b...) {
+		if _, ok := seen[f]; ok {
+			continue
+		}
+		seen[f] = struct{}{}
+		out = append(out, f)
+	}
+	return out
 }
 
 // Returns nil if the package was not found.

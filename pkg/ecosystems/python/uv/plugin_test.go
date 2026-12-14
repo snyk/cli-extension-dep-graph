@@ -414,6 +414,21 @@ func TestPlugin_BuildDepGraphsFromDir_ErrorHandling(t *testing.T) {
 
 	require.Equal(t, "uv.lock", findings[0].ResolverMetadata.NormalisedTargetFile)
 	require.Nil(t, findings[0].DepGraph)
+	require.Equal(t, []string{"uv.lock", "pyproject.toml", "requirements.txt"}, findings[0].ProcessedFiles)
+}
+
+func TestPlugin_BuildDepGraphsFromDir_ExportFailureClaimsFilesInSubdirectory(t *testing.T) {
+	tmpDir := createFiles(t, "project1/uv.lock")
+
+	mockClient := &MockClient{ReturnErr: errors.New("export failed")}
+	plugin := NewPlugin(mockClient, mockConverter(), "")
+
+	results, err := scatest.Run(context.Background(), plugin, testLogger, tmpDir, ecosystems.NewPluginOptions().WithAllProjects(true))
+	require.NoError(t, err)
+
+	require.Len(t, results, 1)
+	require.Error(t, results[0].Error)
+	require.Equal(t, []string{"project1/uv.lock", "project1/pyproject.toml", "project1/requirements.txt"}, results[0].ProcessedFiles)
 }
 
 func TestPlugin_BuildDepGraphsFromDir_MixedSuccessAndFailure(t *testing.T) {
@@ -531,6 +546,10 @@ func TestBuildFindings_NoProjectRoot_ReturnsErrorFinding(t *testing.T) {
 	assert.Equal(t, "SNYK-OS-UV-0001", catalogErr.ErrorCode)
 	assert.Contains(t, catalogErr.Detail, "no root")
 	assert.Contains(t, catalogErr.Detail, "--all-projects")
+	assert.Contains(t, findings[0].ProcessedFiles, "uv.lock")
+	assert.Contains(t, findings[0].ProcessedFiles, "pyproject.toml")
+	assert.Contains(t, findings[0].ProcessedFiles, "requirements.txt")
+	assert.Contains(t, findings[0].ProcessedFiles, filepath.Join("packages", "albatross", "pyproject.toml"))
 }
 
 func TestBuildFindings_NoProjectRoot_AllProjects_Succeeds(t *testing.T) {
@@ -628,9 +647,11 @@ func TestBuildFindings_InvalidSBOM(t *testing.T) {
 
 	results, err := collectBuildResults(context.Background(), plugin, sbom, "uv.lock", ".", ecosystems.NewPluginOptions(), testLogger)
 
-	assert.Error(t, err)
-	assert.Empty(t, results)
-	assert.Contains(t, err.Error(), "failed to parse and validate sbom")
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	require.ErrorContains(t, results[0].Error, "failed to parse and validate sbom")
+	assert.Equal(t, []string{"uv.lock", "pyproject.toml", "requirements.txt"}, results[0].ProcessedFiles)
+	assert.Nil(t, results[0].DepGraph)
 }
 
 func TestBuildFindings_MissingRootComponent(t *testing.T) {
@@ -643,9 +664,11 @@ func TestBuildFindings_MissingRootComponent(t *testing.T) {
 
 	results, err := collectBuildResults(context.Background(), plugin, sbom, "uv.lock", ".", ecosystems.NewPluginOptions(), testLogger)
 
-	assert.Error(t, err)
-	assert.Empty(t, results)
-	assert.Contains(t, err.Error(), "failed to parse and validate sbom")
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	require.ErrorContains(t, results[0].Error, "failed to parse and validate sbom")
+	assert.Equal(t, []string{"uv.lock", "pyproject.toml", "requirements.txt"}, results[0].ProcessedFiles)
+	assert.Nil(t, results[0].DepGraph)
 }
 
 func TestBuildFindings_ConversionError(t *testing.T) {
@@ -654,9 +677,34 @@ func TestBuildFindings_ConversionError(t *testing.T) {
 
 	results, err := collectBuildResults(context.Background(), plugin, sbom, "uv.lock", ".", ecosystems.NewPluginOptions(), testLogger)
 
-	assert.Error(t, err)
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	require.ErrorContains(t, results[0].Error, "failed to convert sbom to dep-graphs")
+	assert.Equal(t, []string{"uv.lock", "pyproject.toml", "requirements.txt"}, results[0].ProcessedFiles)
+	assert.Nil(t, results[0].DepGraph)
+}
+
+func TestBuildFindings_ConversionError_ClaimsWorkspaceMembers(t *testing.T) {
+	plugin := NewPlugin(&MockClient{}, erroringConverter(errors.New("api request failed")), "")
+
+	results, err := collectBuildResults(context.Background(), plugin, Sbom(workspaceSBOMJSON), "uv.lock", ".", ecosystems.NewPluginOptions(), testLogger)
+
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	assert.Contains(t, results[0].ProcessedFiles, "uv.lock")
+	assert.Contains(t, results[0].ProcessedFiles, filepath.Join("packages", "package_b", "pyproject.toml"))
+	assert.Contains(t, results[0].ProcessedFiles, filepath.Join("packages", "package_b", "requirements.txt"))
+}
+
+func TestBuildFindings_ConversionError_CanceledContextIsReturned(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	plugin := NewPlugin(&MockClient{}, erroringConverter(context.Canceled), "")
+
+	results, err := collectBuildResults(ctx, plugin, Sbom(validSBOMJSON), "uv.lock", ".", ecosystems.NewPluginOptions(), testLogger)
+
+	require.ErrorIs(t, err, context.Canceled)
 	assert.Empty(t, results)
-	assert.Contains(t, err.Error(), "failed to convert sbom to dep-graphs")
 }
 
 func TestBuildFindings_EmptyDepGraphFallback_BuildsFromMetadata(t *testing.T) {
@@ -746,6 +794,8 @@ func TestBuildFindings_WorkspacePackage_FiltersToMember(t *testing.T) {
 	assert.Equal(t, expected, res.ResolverMetadata.NormalisedTargetFile)
 	require.NotNil(t, res.ProjectDescriptor.Identity.TargetFile)
 	assert.Equal(t, expected, *res.ProjectDescriptor.Identity.TargetFile)
+	assert.Contains(t, res.ProcessedFiles, filepath.Join("packages", "package_a", "pyproject.toml"),
+		"the members that are not reported stay claimed")
 }
 
 func TestBuildFindings_WorkspacePackage_NotFound(t *testing.T) {
@@ -764,6 +814,9 @@ func TestBuildFindings_WorkspacePackage_NotFound(t *testing.T) {
 	var snykErr snyk_errors.Error
 	require.ErrorAs(t, results[0].Error, &snykErr)
 	assert.Equal(t, "Workspace package 'nope' not found.", snykErr.Detail)
+	assert.Contains(t, results[0].ProcessedFiles, "uv.lock")
+	assert.Contains(t, results[0].ProcessedFiles, "pyproject.toml")
+	assert.Contains(t, results[0].ProcessedFiles, filepath.Join("packages", "package_a", "pyproject.toml"))
 }
 
 func TestBuildFindings_WorkspacePackage_BypassesNoRootGuard(t *testing.T) {
