@@ -5,6 +5,7 @@ import (
 
 	"github.com/golang/mock/gomock"
 	"github.com/snyk/go-application-framework/pkg/analytics"
+	"github.com/snyk/go-application-framework/pkg/configuration"
 	gafmocks "github.com/snyk/go-application-framework/pkg/mocks"
 	"github.com/stretchr/testify/assert"
 )
@@ -35,4 +36,24 @@ func TestReportUvVersion_ToleratesNilAnalytics(t *testing.T) {
 	ictx.EXPECT().GetAnalytics().Return(nil).Times(1)
 
 	assert.NotPanics(t, func() { reportUvVersion(ictx)("0.12.22") })
+}
+
+func TestRemoteRepoURL_StripsCredentials(t *testing.T) {
+	tests := map[string]struct {
+		flag     string
+		expected string
+	}{
+		"empty":             {flag: "", expected: ""},
+		"https credentials": {flag: "https://user:token@github.com/org/repo.git", expected: "https://github.com/org/repo.git"},
+		"no credentials":    {flag: "https://github.com/org/repo.git", expected: "https://github.com/org/repo.git"},
+		"scp style":         {flag: "git@github.com:org/repo.git", expected: "git@github.com:org/repo.git"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			cfg := configuration.NewWithOpts()
+			cfg.Set("remote-repo-url", tt.flag)
+
+			assert.Equal(t, tt.expected, remoteRepoURL(cfg))
+		})
+	}
 }
