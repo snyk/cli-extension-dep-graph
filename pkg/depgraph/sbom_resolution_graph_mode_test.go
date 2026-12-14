@@ -279,7 +279,7 @@ func runSBOMResolution(t *testing.T, flags map[string]any, failing, production b
 
 	var plugin ecosystems.SCAPlugin = legacy.NewPlugin(tc.invocationContext)
 	if production {
-		plugins, err := buildSCAPlugins(tc.invocationContext, nil, "")
+		plugins, err := buildSCAPlugins(tc.invocationContext)
 		require.NoError(t, err)
 		plugin = plugins[len(plugins)-1]
 		require.Equal(t, legacy.PluginName, plugin.GetName())

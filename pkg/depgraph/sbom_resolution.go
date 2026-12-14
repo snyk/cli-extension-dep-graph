@@ -17,7 +17,6 @@ import (
 	gafworkflow "github.com/snyk/go-application-framework/pkg/workflow"
 
 	"github.com/snyk/cli-extension-dep-graph/v2/internal/legacycli"
-	"github.com/snyk/cli-extension-dep-graph/v2/internal/remoteconv"
 	"github.com/snyk/cli-extension-dep-graph/v2/internal/snykclient"
 	"github.com/snyk/cli-extension-dep-graph/v2/internal/workflow"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/configkeys"
@@ -40,50 +39,23 @@ func handleSBOMResolution(
 		return nil, snykclient.NewEmptyOrgError()
 	}
 
-	remoteRepoURL := config.GetString("remote-repo-url")
-	snykClient := snykclient.NewSnykClient(
-		ctx.GetNetworkAccess().GetHttpClient(),
-		config.GetString(configuration.API_URL),
-		orgID,
-	)
-
-	converter := remoteconv.NewRemoteSBOMConverter(snykClient, ecosystemslogger.NewFromZerolog(logger))
-
-	plugins, err := buildSCAPlugins(ctx, converter, remoteRepoURL)
+	plugins, err := buildSCAPlugins(ctx)
 	if err != nil {
 		return nil, err
 	}
 	return handleSBOMResolutionDI(ctx, config, logger, plugins)
 }
 
-// Native resolvers claim their files before UV; legacy handles the remainder.
-func buildSCAPlugins(
-	ctx gafworkflow.InvocationContext,
-	converter *remoteconv.RemoteSBOMConverter,
-	remoteRepoURL string,
-) ([]ecosystems.SCAPlugin, error) {
+// The registry's resolvers, uv among them, claim their files before the legacy fallback handles the remainder.
+func buildSCAPlugins(ctx gafworkflow.InvocationContext) ([]ecosystems.SCAPlugin, error) {
 	registry, err := orchestrator.NewDefaultPluginRegistry(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("building native plugins: %w", err)
 	}
 	return []ecosystems.SCAPlugin{
 		registry.NativePlugin(),
-		uv.NewPlugin(uv.NewClient(), converter, remoteRepoURL, uv.WithVersionObserver(reportUvVersion(ctx))),
 		newLegacyPlugin(ctx),
 	}, nil
-}
-
-// analyticsExtensionUvVersion is a CLI analytics field, kept apart from the
-// resolver metadata key so changing one doesn't change the other.
-const analyticsExtensionUvVersion = "uvVersion"
-
-// reportUvVersion adds the uv version to CLI analytics, skipping a missing sink.
-func reportUvVersion(ctx gafworkflow.InvocationContext) func(string) {
-	return func(version string) {
-		if a := ctx.GetAnalytics(); a != nil {
-			a.AddExtensionStringValue(analyticsExtensionUvVersion, version)
-		}
-	}
 }
 
 // newLegacyPlugin builds the legacy fallback in the graph mode the caller asked for.
@@ -170,7 +142,7 @@ func handleSBOMResolutionDI(
 		}
 
 		pluginData, pluginProblems, err := convertPluginResults(
-			logger, sp, results, allProjects, forceIncludeWorkspacePackages, targetFile,
+			logger, results, allProjects, forceIncludeWorkspacePackages, targetFile,
 		)
 		if err != nil {
 			return nil, err
@@ -319,13 +291,14 @@ func checkFailFast(logger *zerolog.Logger, failFast, allProjects bool, results [
 
 func convertPluginResults(
 	logger *zerolog.Logger,
-	plugin ecosystems.SCAPlugin,
 	results []ecosystems.SCAResult,
 	allProjects, forceIncludeWorkspacePackages bool,
 	targetFile string,
 ) ([]gafworkflow.Data, []ecosystems.SCAResult, error) {
-	if isMonitorJSONLBridgeInvocation(plugin, forceIncludeWorkspacePackages, targetFile) {
-		return combineWorkspaceResultsAsJSONL(logger, results)
+	if forceIncludeWorkspacePackages && targetFile != "" {
+		if uvResults, others := splitMonitorBridgeResults(results); len(uvResults) > 0 {
+			return convertMonitorBridgeResults(logger, uvResults, others, allProjects)
+		}
 	}
 	return processResultsIndividually(logger, results, allProjects)
 }
@@ -367,8 +340,8 @@ func renderWarningForProblemResults(problemResults []ecosystems.SCAResult, total
 	return redStyle.Render(outputMessage)
 }
 
-// isMonitorJSONLBridgeInvocation reports whether the current plugin call is the
-// `snyk monitor` TS-to-Go bridge.
+// splitMonitorBridgeResults separates the uv results, which the `snyk monitor`
+// TS-to-Go bridge combines, from the results of any other resolver.
 //
 // Background: `snyk monitor` still lives in TypeScript and invokes our Go `depgraph`
 // workflow as a subprocess (see src/lib/plugins/uv/index.ts in the CLI repo). It reads
@@ -385,8 +358,31 @@ func renderWarningForProblemResults(problemResults []ecosystems.SCAResult, total
 //
 // Once `snyk monitor` is migrated to Go this whole branch can go away. `snyk test` (already
 // in Go) does not need it.
-func isMonitorJSONLBridgeInvocation(plugin ecosystems.SCAPlugin, forceIncludeWorkspacePackages bool, targetFile string) bool {
-	return plugin.GetName() == uv.PluginName && forceIncludeWorkspacePackages && targetFile != ""
+func splitMonitorBridgeResults(results []ecosystems.SCAResult) (uvResults, others []ecosystems.SCAResult) {
+	for i := range results {
+		if results[i].ResolverMetadata != nil && results[i].ResolverMetadata.PluginName == uv.PluginName {
+			uvResults = append(uvResults, results[i])
+		} else {
+			others = append(others, results[i])
+		}
+	}
+	return uvResults, others
+}
+
+func convertMonitorBridgeResults(
+	logger *zerolog.Logger,
+	uvResults, others []ecosystems.SCAResult,
+	allProjects bool,
+) ([]gafworkflow.Data, []ecosystems.SCAResult, error) {
+	data, problems, err := combineWorkspaceResultsAsJSONL(logger, uvResults)
+	if err != nil {
+		return nil, problems, err
+	}
+	otherData, otherProblems, err := processResultsIndividually(logger, others, allProjects)
+	if err != nil {
+		return nil, append(problems, otherProblems...), err
+	}
+	return append(data, otherData...), append(problems, otherProblems...), nil
 }
 
 // parseExcludeFlag parses a comma-separated exclude flag value into a slice of strings.

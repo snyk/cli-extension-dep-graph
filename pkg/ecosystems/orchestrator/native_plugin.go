@@ -20,6 +20,16 @@ func (r *PluginRegistry) NativePlugin() ecosystems.SCAPlugin {
 	return &nativePlugin{plugins: r.plugins}
 }
 
+// PluginNames lists the wrapped plugins in run order, so callers can check what
+// the registry gated in without running it.
+func (p *nativePlugin) PluginNames() []string {
+	names := make([]string, len(p.plugins))
+	for i, plugin := range p.plugins {
+		names[i] = plugin.GetName()
+	}
+	return names
+}
+
 func (*nativePlugin) GetName() string          { return "native" }
 func (*nativePlugin) DetectionGlobs() []string { return nil }
 func (*nativePlugin) InputGlobs() []string     { return []string{ecosystems.AllFilesGlob} }
