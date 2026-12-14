@@ -16,3 +16,9 @@ They are not checked. Useful ones include index and network settings (`--index-u
 - With `--all-projects`, arguments meant for another ecosystem's tool reach pip and uv too, and they fail with a usage error; see [Arguments after `--`](../README.md#arguments-after---).
 
 The legacy plugin passed these arguments to its own script rather than to pip, so its options (`--allow-missing`, `--dev-deps`, `--only-provenance`, `--allow-empty`) are not supported here: pip and uv both fail with a usage error.
+
+## `--command`
+
+The pip resolver runs `<command> -m pip` and probes `<command> --version`, so `--command=python3.11` picks the interpreter that evaluates environment markers and `Requires-Python`. On Windows the value is split on whitespace (`py -3`), as legacy runs it through a shell there. A command that cannot run, or has no pip, fails the scan; the resolver does not fall back to `python3` or `python`.
+
+The pipenv and uv resolvers ignore it: the legacy plugin ran a Pipfile through `pipenv run python`, and uv never runs Python.

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -82,7 +83,7 @@ func (p Plugin) BuildDepGraphsFromDir(
 		return nil
 	}
 
-	pythonVersions := PythonVersionsByWorkingDir(dir, files, options)
+	pythonVersions := PythonVersionsByWorkingDirUsing(dir, files, options, commandInterpreter(options))
 	if err := PluginProbeError(pythonVersions, options); err != nil {
 		return fmt.Errorf("failed to detect Python version: %w", err)
 	}
@@ -218,7 +219,7 @@ func (p Plugin) buildDepGraphFromFile(
 
 	// Get pip install report (dry-run, no actual installation)
 	report, err := GetInstallReportWithExecutor(ctx, log, file.Path, options.Python.NoBuildIsolation,
-		&DefaultExecutor{Dir: workDir}, options.Global.BuildToolArgs...)
+		&DefaultExecutor{Dir: workDir, Interpreter: commandInterpreter(options)}, options.Global.BuildToolArgs...)
 	if err != nil {
 		return ecosystems.SCAResult{}, fmt.Errorf("failed to get pip install report for %s: %w", file.RelPath, err)
 	}
@@ -292,13 +293,24 @@ type PythonVersion struct {
 // will run in (see WorkingDir). A failed probe is recorded, not returned, so
 // the caller decides what it fails.
 func PythonVersionsByWorkingDir(root string, files []discovery.FindResult, options *ecosystems.SCAPluginOptions) map[string]PythonVersion {
+	return PythonVersionsByWorkingDirUsing(root, files, options, nil)
+}
+
+// PythonVersionsByWorkingDirUsing is PythonVersionsByWorkingDir with the probe
+// run by interpreter; nil tries python3, then python.
+func PythonVersionsByWorkingDirUsing(
+	root string,
+	files []discovery.FindResult,
+	options *ecosystems.SCAPluginOptions,
+	interpreter []string,
+) map[string]PythonVersion {
 	versions := make(map[string]PythonVersion, 1)
 	for _, file := range files {
 		workDir := WorkingDir(root, file, options)
 		if _, ok := versions[workDir]; ok {
 			continue
 		}
-		version, err := GetPythonVersionIn(workDir)
+		version, err := pythonVersionUsing(interpreter, workDir)
 		versions[workDir] = PythonVersion{Version: version, Err: err}
 	}
 	return versions
@@ -327,13 +339,48 @@ func GetPythonVersion() (string, error) {
 // GetPythonVersionIn is GetPythonVersion run in dir; empty means the
 // process's working directory.
 func GetPythonVersionIn(dir string) (string, error) {
+	return pythonVersionUsing(nil, dir)
+}
+
+// commandInterpreter is the interpreter --command names; nil when it is not set.
+func commandInterpreter(options *ecosystems.SCAPluginOptions) []string {
+	return parseInterpreter(options.Python.Command, runtime.GOOS)
+}
+
+// parseInterpreter splits a --command value into the program and its arguments.
+// Legacy runs it through a shell only on Windows, where `py -3` is two words;
+// elsewhere the whole value is the program, so a path may contain spaces.
+func parseInterpreter(command, goos string) []string {
+	if command == "" {
+		return nil
+	}
+	if goos == "windows" {
+		return strings.Fields(command)
+	}
+	return []string{command}
+}
+
+// pythonVersionUsing probes interpreter. With none given it tries python3,
+// then python. A named interpreter is never replaced by another one.
+func pythonVersionUsing(interpreter []string, dir string) (string, error) {
+	if len(interpreter) > 0 {
+		version, err := execPythonVersion(interpreter, dir)
+		if err != nil {
+			return "", snyk_ecosystems.NewInstallationFailureError(
+				fmt.Sprintf("Could not run the Python interpreter %q given by --command.", strings.Join(interpreter, " ")),
+				snyk_errors.WithCause(err),
+			)
+		}
+		return version, nil
+	}
+
 	// Try python3 first (more common on Unix systems)
-	if version, err := execPythonVersion("python3", dir); err == nil {
+	if version, err := execPythonVersion([]string{"python3"}, dir); err == nil {
 		return version, nil
 	}
 
 	// Fall back to python (Windows or systems with python pointing to Python 3)
-	if version, err := execPythonVersion("python", dir); err == nil {
+	if version, err := execPythonVersion([]string{"python"}, dir); err == nil {
 		return version, nil
 	}
 
@@ -345,17 +392,18 @@ func GetPythonVersionIn(dir string) (string, error) {
 
 // execPythonVersion executes python --version and parses the output.
 // An empty dir runs it in the process's working directory.
-func execPythonVersion(pythonCmd, dir string) (string, error) {
-	cmd := exec.Command(pythonCmd, "--version") //nolint:noctx // No context available in this function
+func execPythonVersion(pythonCmd []string, dir string) (string, error) {
+	args := append(append([]string{}, pythonCmd[1:]...), "--version")
+	cmd := exec.Command(pythonCmd[0], args...) //nolint:gosec,noctx // The interpreter is the user's own --command; no context here
 	cmd.Dir = dir
 	env, err := childenv.Environ(cmd.Dir)
 	if err != nil {
-		return "", fmt.Errorf("prepare %s --version: %w", pythonCmd, err)
+		return "", fmt.Errorf("prepare %s --version: %w", pythonCmd[0], err)
 	}
 	cmd.Env = env
 	output, err := cmd.Output()
 	if err != nil {
-		return "", fmt.Errorf("failed to execute %s --version: %w", pythonCmd, err)
+		return "", fmt.Errorf("failed to execute %s --version: %w", pythonCmd[0], err)
 	}
 
 	// Parse "Python 3.11.5" -> "3.11.5"
