@@ -146,7 +146,7 @@ func TestNewPluginOptionsFromRawFlags_AllFields(t *testing.T) {
 			wantErr: false,
 		},
 		{
-			name: "only d",
+			name: "-d is the Snyk debug flag, not dev",
 			rawFlags: []string{
 				"-d",
 			},
@@ -154,6 +154,22 @@ func TestNewPluginOptionsFromRawFlags_AllFields(t *testing.T) {
 				Global: GlobalOptions{
 					TargetFile:  nil,
 					AllProjects: false,
+					IncludeDev:  false,
+				},
+				Python: PythonOptions{
+					NoBuildIsolation: false,
+				},
+			},
+			wantErr: false,
+		},
+		{
+			name: "-d does not hide the flags around it",
+			rawFlags: []string{
+				"-d", "--all-projects", "--dev",
+			},
+			expected: &SCAPluginOptions{
+				Global: GlobalOptions{
+					AllProjects: true,
 					IncludeDev:  true,
 				},
 				Python: PythonOptions{
