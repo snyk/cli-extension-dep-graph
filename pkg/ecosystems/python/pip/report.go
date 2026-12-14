@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/snyk/error-catalog-golang-public/opensource/ecosystems"
@@ -211,7 +212,7 @@ type DefaultExecutor struct {
 // Execute runs a command with optional stdin input and returns its stdout output.
 func (e *DefaultExecutor) Execute(ctx context.Context, stdin, name string, args ...string) ([]byte, error) {
 	if name == pipBinary && len(e.Interpreter) > 0 {
-		args = append(append(append([]string{}, e.Interpreter[1:]...), "-m", "pip"), args...)
+		args = slices.Concat(e.Interpreter[1:], []string{"-m", "pip"}, args)
 		name = e.Interpreter[0]
 	}
 	cmd := exec.CommandContext(ctx, name, args...)
