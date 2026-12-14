@@ -204,7 +204,7 @@ type CommandExecutor interface {
 type DefaultExecutor struct {
 	// Dir is the working directory; empty means the process's.
 	Dir string
-	// Interpreter, when set, runs pip as `<interpreter> -m pip`; empty runs `pip`.
+	// Interpreter, when set, runs a call to pip as `<interpreter> -m pip`; empty runs `pip`.
 	Interpreter []string
 }
 
@@ -279,10 +279,9 @@ func classifyPipError(ctx context.Context, log logger.Logger, err error) error {
 
 	stderr := pipErr.stderr
 
-	// Only `<interpreter> -m pip` can print this: the interpreter named by --command has no pip.
 	if strings.Contains(stderr, "No module named pip") {
 		return ecosystems.NewInstallationFailureError(
-			fmt.Sprintf("The Python interpreter given by --command has no pip: %s", stderr),
+			fmt.Sprintf("pip is not installed for the Python interpreter it runs under: %s", stderr),
 			snyk_errors.WithCause(errors.New(stderr)),
 		)
 	}

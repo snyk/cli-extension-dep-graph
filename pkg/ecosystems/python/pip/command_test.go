@@ -245,16 +245,23 @@ func TestPlugin_MissingInterpreter(t *testing.T) {
 // the interpreter's name, unlike fakePython's, so the two can be told apart.
 func fakeInterpreter(t *testing.T, name, body string) (argsLog string) {
 	t.Helper()
+	dir := t.TempDir()
+	argsLog = writeInterpreter(t, filepath.Join(dir, name), body)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return argsLog
+}
+
+func writeInterpreter(t *testing.T, path, body string) (argsLog string) {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("shell-script interpreter stand-in")
 	}
-	dir := t.TempDir()
-	argsLog = filepath.Join(dir, "args.log")
-	script := "#!/bin/sh\necho \"$PWD " + name + " $@\" >> '" + argsLog + "'\n" +
+	argsLog = path + ".log"
+	script := "#!/bin/sh\necho \"$PWD " + filepath.Base(path) + " $@\" >> '" + argsLog + "'\n" +
 		"if [ \"$1\" = --version ]; then echo 'Python 3.11.9'; exit 0; fi\n" + body + "\n"
-	require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(script), 0o600))
-	require.NoError(t, os.Chmod(filepath.Join(dir, name), 0o700))
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	require.NoError(t, os.WriteFile(path, []byte(script), 0o600))
+	require.NoError(t, os.Chmod(path, 0o700))
 	return argsLog
 }
 
@@ -295,6 +302,25 @@ func TestPlugin_Command(t *testing.T) {
 	}
 }
 
+// A relative --command is relative to the CLI's working directory, as in legacy,
+// not to the directory pip runs in.
+func TestPlugin_CommandRelativePath(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	writeFile(t, filepath.Join(dir, "svc", "requirements.txt"), "alpha==1.0\n")
+	fakePython(t, reportJSON(`{"url":"https://h/a.whl"}`))
+	argsLog := writeInterpreter(t, filepath.Join(dir, "venv", "bin", "py"), "echo '"+reportJSON(`{"url":"https://h/a.whl"}`)+"'")
+
+	opts, err := ecosystems.NewPluginOptionsFromRawFlags([]string{"--command=venv/bin/py", "--include-component-metadata", "--all-projects"})
+	require.NoError(t, err)
+	results, err := scatest.Run(t.Context(), Plugin{}, logger.Nop(), dir, opts)
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	require.NoError(t, results[0].Error)
+	assert.Equal(t, "3.11.9", results[0].ResolverMetadata.VersionBuildInfo[metadata.PythonVersion])
+	assert.Contains(t, loggedCalls(t, argsLog)[1], " py -m pip install --dry-run")
+}
+
 // An interpreter that cannot run fails the scan with a catalog error, and the
 // plugin does not fall back to python3 or python.
 func TestPlugin_CommandInterpreterMissing(t *testing.T) {
@@ -302,13 +328,13 @@ func TestPlugin_CommandInterpreterMissing(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "requirements.txt"), "alpha==1.0\n")
 	defaultLog := fakePython(t, reportJSON(`{"url":"https://h/a.whl"}`))
 
-	opts, err := ecosystems.NewPluginOptionsFromRawFlags([]string{"--command=python3.11"})
+	opts, err := ecosystems.NewPluginOptionsFromRawFlags([]string{"--command=no-such-python"})
 	require.NoError(t, err)
 	_, err = scatest.Run(t.Context(), Plugin{}, logger.Nop(), dir, opts)
 	require.Error(t, err)
 	assertCatalogCode(t, err, "SNYK-OS-PYTHON-0009")
 
-	opts, err = ecosystems.NewPluginOptionsFromRawFlags([]string{"--command=python3.11", "--include-component-metadata"})
+	opts, err = ecosystems.NewPluginOptionsFromRawFlags([]string{"--command=no-such-python", "--include-component-metadata"})
 	require.NoError(t, err)
 	results, err := scatest.Run(t.Context(), Plugin{}, logger.Nop(), dir, opts)
 	require.NoError(t, err)
@@ -349,6 +375,7 @@ func TestParseInterpreter(t *testing.T) {
 		{"py -3", "linux", []string{"py -3"}},
 		{"py -3", "windows", []string{"py", "-3"}},
 		{"  py   -3.11 ", "windows", []string{"py", "-3.11"}},
+		{`"C:\Program Files\Python311\python.exe" -3`, "windows", []string{`C:\Program Files\Python311\python.exe`, "-3"}},
 	} {
 		assert.Equal(t, tt.want, parseInterpreter(tt.command, tt.goos), "%q on %s", tt.command, tt.goos)
 	}

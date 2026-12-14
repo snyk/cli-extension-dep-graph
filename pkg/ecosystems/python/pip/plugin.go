@@ -343,8 +343,16 @@ func GetPythonVersionIn(dir string) (string, error) {
 }
 
 // commandInterpreter is the interpreter --command names; nil when it is not set.
+// A relative path is made absolute here: pip runs in the project's directory,
+// but legacy resolved it from the CLI's.
 func commandInterpreter(options *ecosystems.SCAPluginOptions) []string {
-	return parseInterpreter(options.Python.Command, runtime.GOOS)
+	interpreter := parseInterpreter(options.Python.Command, runtime.GOOS)
+	if len(interpreter) > 0 && strings.ContainsAny(interpreter[0], `/\`) && !filepath.IsAbs(interpreter[0]) {
+		if abs, err := filepath.Abs(interpreter[0]); err == nil {
+			interpreter[0] = abs
+		}
+	}
+	return interpreter
 }
 
 // parseInterpreter splits a --command value into the program and its arguments.
@@ -355,9 +363,35 @@ func parseInterpreter(command, goos string) []string {
 		return nil
 	}
 	if goos == "windows" {
-		return strings.Fields(command)
+		return splitQuoted(command)
 	}
 	return []string{command}
+}
+
+// splitQuoted splits on whitespace outside double quotes, which it drops.
+func splitQuoted(s string) []string {
+	var words []string
+	var word strings.Builder
+	inWord, quoted := false, false
+	for _, r := range s {
+		switch {
+		case r == '"':
+			quoted, inWord = !quoted, true
+		case !quoted && (r == ' ' || r == '\t'):
+			if inWord {
+				words = append(words, word.String())
+				word.Reset()
+				inWord = false
+			}
+		default:
+			word.WriteRune(r)
+			inWord = true
+		}
+	}
+	if inWord {
+		words = append(words, word.String())
+	}
+	return words
 }
 
 // pythonVersionUsing probes interpreter. With none given it tries python3,
