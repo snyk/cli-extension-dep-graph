@@ -344,7 +344,8 @@ func Test_LegacyResolution(t *testing.T) {
 		data := gafworkflow.NewData(
 			dataIdentifier,
 			workflow.ContentTypeJSON,
-			[]byte(jsonlDepGraphWithErrorPayload))
+			[]byte(jsonlDepGraphWithErrorPayload),
+		)
 		engineMock.
 			EXPECT().
 			InvokeWithConfig(legacyWorkflowID, config).

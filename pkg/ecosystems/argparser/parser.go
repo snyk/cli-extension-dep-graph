@@ -72,7 +72,7 @@ func SplitDoubleDash(rawFlags []string) (before, after []string) {
 // Unknown flags are silently ignored.
 func Parse(rawFlags []string, dest interface{}) error { //nolint:gocyclo // Complexity is acceptable for a parser function
 	v := reflect.ValueOf(dest)
-	if v.Kind() != reflect.Ptr || v.Elem().Kind() != reflect.Struct {
+	if v.Kind() != reflect.Pointer || v.Elem().Kind() != reflect.Struct {
 		return fmt.Errorf("dest must be a pointer to a struct")
 	}
 
@@ -154,7 +154,7 @@ func Parse(rawFlags []string, dest interface{}) error { //nolint:gocyclo // Comp
 			i += consumed
 			field.SetInt(int64(value))
 
-		case reflect.Ptr:
+		case reflect.Pointer:
 			switch info.fieldType.Elem().Kind() { //nolint:exhaustive // only string/int pointers are supported
 			case reflect.String:
 				var value string

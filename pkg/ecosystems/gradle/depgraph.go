@@ -11,7 +11,11 @@ import (
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems"
 )
 
-const pkgManagerName = "gradle"
+const (
+	pkgManagerName = "gradle"
+	// labelTrue is the value used for boolean dep-graph node labels.
+	labelTrue = "true"
+)
 
 // buildDepGraph converts a single gradleProject into a *depgraph.DepGraph by
 // merging the resolved dependencies from all available configurations.
@@ -123,7 +127,7 @@ func (ctx *depGraphContext) addDep(dep *gradleDep, parentID string, processed ma
 		unresolvedID := nodeID + ":unresolved"
 		ctx.builder.AddNode(unresolvedID, createPkgInfo(name, version, nil, ctx.provenanceMap != nil),
 			depgraph.WithNodeInfo(&depgraph.NodeInfo{
-				Labels: map[string]string{"unresolved": "true"},
+				Labels: map[string]string{"unresolved": labelTrue},
 			}),
 		)
 		return ctx.connectOnce(parentID, unresolvedID)
@@ -144,7 +148,7 @@ func (ctx *depGraphContext) addDep(dep *gradleDep, parentID string, processed ma
 		}
 		ctx.builder.AddNode(constraintID, pkgInfo,
 			depgraph.WithNodeInfo(&depgraph.NodeInfo{
-				Labels: map[string]string{"constraint": "true"},
+				Labels: map[string]string{"constraint": labelTrue},
 			}),
 		)
 		return ctx.connectOnce(parentID, constraintID)
@@ -161,7 +165,7 @@ func (ctx *depGraphContext) addDep(dep *gradleDep, parentID string, processed ma
 		pkgInfo := createPkgInfo(name, version, provenanceEntry, ctx.provenanceMap != nil)
 		ctx.builder.AddNode(prunedID, pkgInfo,
 			depgraph.WithNodeInfo(&depgraph.NodeInfo{
-				Labels: map[string]string{"pruned": "true"},
+				Labels: map[string]string{"pruned": labelTrue},
 			}),
 		)
 		return ctx.connectOnce(parentID, prunedID)

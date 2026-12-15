@@ -46,7 +46,7 @@ func (e *CLIJSONError) Unwrap() error {
 	return e.exitErr
 }
 
-var _ interface { //nolint:errcheck // Compile-time interface assertion, no error return
+var _ interface {
 	error
 	Unwrap() error
 } = (*CLIJSONError)(nil)

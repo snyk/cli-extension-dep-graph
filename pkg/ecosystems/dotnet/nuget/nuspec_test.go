@@ -280,7 +280,8 @@ func writeNupkg(t *testing.T, packagesFolder string, pkg declaredPackage, entrie
 	dir := packageDir(packagesFolder, pkg)
 	require.NoError(t, os.MkdirAll(dir, 0o750))
 	require.NoError(t, os.WriteFile(
-		filepath.Join(dir, pkg.name+"."+pkg.version+nupkgExt), buf.Bytes(), 0o600))
+		filepath.Join(dir, pkg.name+"."+pkg.version+nupkgExt), buf.Bytes(), 0o600,
+	))
 }
 
 // <metadata> holds everything a .nuspec says, dependencies included, so a file

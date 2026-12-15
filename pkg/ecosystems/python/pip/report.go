@@ -178,7 +178,7 @@ func runPipInstall(
 
 	args = append(args, extraArgs...)
 
-	output, err := executor.Execute(ctx, stdinData, "pip", args...)
+	output, err := executor.Execute(ctx, stdinData, pipCommand, args...)
 	if err != nil {
 		return nil, classifyPipError(ctx, log, err)
 	}
@@ -205,7 +205,7 @@ type DefaultExecutor struct {
 
 // Execute runs a command with optional stdin input and returns its stdout output.
 func (e *DefaultExecutor) Execute(ctx context.Context, stdin, name string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // generic executor; callers pass a fixed binary name
 	cmd.Dir = e.Dir
 	env, err := childenv.Environ(cmd.Dir)
 	if err != nil {
@@ -345,7 +345,8 @@ func classifyPipError(ctx context.Context, log logger.Logger, err error) error {
 // pinnedRequirementRE captures name==version from pip's "Could not find a version…"
 // line, stopping before whitespace or a PEP 508 marker (';').
 var pinnedRequirementRE = regexp.MustCompile(
-	`Could not find a version that satisfies the requirement ([^;\s]+)==([^;\s]+)`)
+	`Could not find a version that satisfies the requirement ([^;\s]+)==([^;\s]+)`,
+)
 
 // pinnedRequirementIgnoredForPythonVersion reports whether pip's stderr shows that
 // the exact pin from "Could not find a version that satisfies the requirement name==X"
