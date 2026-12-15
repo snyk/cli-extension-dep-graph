@@ -183,7 +183,10 @@ func TestGetInstallReport_Integration_Errors(t *testing.T) {
 		},
 		"package_not_found": {
 			setupCtx: func() (context.Context, context.CancelFunc) {
-				return context.WithTimeout(context.Background(), 30*time.Second)
+				// Pip can take well over 30s on some runners (seen ~98s on
+				// python 3.14 CI) before reporting "No matching distribution".
+				// A short deadline misclassifies that as SNYK-0004 (timeout).
+				return context.WithTimeout(context.Background(), 3*time.Minute)
 			},
 			reqPath:     getFixturePath("nonexistent-package", "requirements.txt"),
 			wantErrCode: "SNYK-OS-PYTHON-0004",
