@@ -467,9 +467,11 @@ func setupLegacyCLI(t *testing.T, testBody string, preexistingConfig map[string]
 				gafworkflow.NewData(
 					gafworkflow.NewTypeIdentifier(
 						gafworkflow.NewWorkflowIdentifier("legacycli"),
-						"application/text"),
+						"application/text",
+					),
 					"application/text",
-					[]byte(testBody)),
+					[]byte(testBody),
+				),
 			}, nil
 		})
 

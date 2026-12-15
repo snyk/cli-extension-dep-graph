@@ -141,9 +141,11 @@ func NewLegacyHarness(ctx *testContext) *LegacyHarness {
 			data := gafworkflow.NewData(
 				gafworkflow.NewTypeIdentifier(
 					gafworkflow.NewWorkflowIdentifier("legacycli"),
-					"application/text"),
+					"application/text",
+				),
 				"application/text",
-				[]byte(payload))
+				[]byte(payload),
+			)
 			return []gafworkflow.Data{data}, nil
 		}).
 		AnyTimes()
@@ -166,7 +168,8 @@ func (h *LegacyHarness) buildPayload(args []string) string {
 	for _, tf := range h.ReturnTargets {
 		if plainText {
 			lines = append(lines, fmt.Sprintf(
-				"DepGraph data:\n{\"pkgManager\":{\"name\":\"npm\"}}\nDepGraph target:\n%s\nDepGraph end\n", tf))
+				"DepGraph data:\n{\"pkgManager\":{\"name\":\"npm\"}}\nDepGraph target:\n%s\nDepGraph end\n", tf,
+			))
 			continue
 		}
 		lines = append(lines, MakeLegacyJSONLLine(tf))

@@ -196,7 +196,8 @@ func (f *targetFrameworkFilter) reportIfNothingMatched(
 
 	err := snykecosystems.NewUnsupportedTargetFrameworkError(fmt.Sprintf(
 		"No .NET project matched target framework %s. The %d .NET project(s) found declare: %s.",
-		f.requested, len(f.declined), strings.Join(f.found, ", ")))
+		f.requested, len(f.declined), strings.Join(f.found, ", "),
+	))
 
 	return onGraph(p.errResult(attributed.targetFile, attributed.claimed, attributed.rootName, f.requested, err))
 }
