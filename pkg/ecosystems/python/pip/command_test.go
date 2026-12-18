@@ -4,12 +4,14 @@
 package pip
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/snyk/error-catalog-golang-public/snyk_errors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -237,6 +239,152 @@ func TestPlugin_MissingInterpreter(t *testing.T) {
 	require.Len(t, results, 1)
 	require.ErrorContains(t, results[0].Error, "failed to detect Python version")
 	assert.Equal(t, []string{"requirements.txt"}, results[0].ProcessedFiles)
+}
+
+// fakeInterpreter puts an interpreter called name first on PATH. It reports
+// Python 3.11.9 for --version and otherwise runs body. Each call is logged with
+// the interpreter's name, unlike fakePython's, so the two can be told apart.
+func fakeInterpreter(t *testing.T, name, body string) (argsLog string) {
+	t.Helper()
+	dir := t.TempDir()
+	argsLog = writeInterpreter(t, filepath.Join(dir, name), body)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return argsLog
+}
+
+func writeInterpreter(t *testing.T, path, body string) (argsLog string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("shell-script interpreter stand-in")
+	}
+	argsLog = path + ".log"
+	script := "#!/bin/sh\necho \"$PWD " + filepath.Base(path) + " $@\" >> '" + argsLog + "'\n" +
+		"if [ \"$1\" = --version ]; then echo 'Python 3.11.9'; exit 0; fi\n" + body + "\n"
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	require.NoError(t, os.WriteFile(path, []byte(script), 0o600))
+	require.NoError(t, os.Chmod(path, 0o700))
+	return argsLog
+}
+
+func assertCatalogCode(t *testing.T, err error, code string) {
+	t.Helper()
+	var catalogErr snyk_errors.Error
+	require.ErrorAs(t, err, &catalogErr)
+	assert.Equal(t, code, catalogErr.ErrorCode)
+}
+
+// --command names the interpreter that probes the version and runs pip, with
+// and without component metadata, and python3, python and pip are not used.
+func TestPlugin_Command(t *testing.T) {
+	for _, include := range []bool{true, false} {
+		t.Run(fmt.Sprintf("component metadata %t", include), func(t *testing.T) {
+			dir := t.TempDir()
+			writeFile(t, filepath.Join(dir, "requirements.txt"), "alpha==1.0\n")
+			defaultLog := fakePython(t, reportJSON(`{"url":"https://h/a.whl"}`))
+			argsLog := fakeInterpreter(t, "python3.11", "echo '"+reportJSON(`{"url":"https://h/a.whl"}`)+"'")
+
+			flags := []string{"--command=python3.11"}
+			if include {
+				flags = append(flags, "--include-component-metadata")
+			}
+			opts, err := ecosystems.NewPluginOptionsFromRawFlags(flags)
+			require.NoError(t, err)
+
+			results, err := scatest.Run(t.Context(), Plugin{}, logger.Nop(), dir, opts)
+			require.NoError(t, err)
+			require.Len(t, results, 1)
+			require.NoError(t, results[0].Error)
+			assert.Equal(t, "3.11.9", results[0].ResolverMetadata.VersionBuildInfo[metadata.PythonVersion])
+
+			calls := loggedCalls(t, argsLog)
+			require.Len(t, calls, 2)
+			assert.Contains(t, calls[0], " python3.11 --version")
+			assert.Contains(t, calls[1], " python3.11 -m pip install --dry-run")
+			assert.NoFileExists(t, defaultLog, "python3, python and pip are not run")
+		})
+	}
+}
+
+// A relative --command is relative to the CLI's working directory, as in legacy,
+// not to the directory pip runs in.
+func TestPlugin_CommandRelativePath(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	writeFile(t, filepath.Join(dir, "svc", "requirements.txt"), "alpha==1.0\n")
+	fakePython(t, reportJSON(`{"url":"https://h/a.whl"}`))
+	argsLog := writeInterpreter(t, filepath.Join(dir, "venv", "bin", "py"), "echo '"+reportJSON(`{"url":"https://h/a.whl"}`)+"'")
+
+	opts, err := ecosystems.NewPluginOptionsFromRawFlags([]string{"--command=venv/bin/py", "--include-component-metadata", "--all-projects"})
+	require.NoError(t, err)
+	results, err := scatest.Run(t.Context(), Plugin{}, logger.Nop(), dir, opts)
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	require.NoError(t, results[0].Error)
+	assert.Equal(t, "3.11.9", results[0].ResolverMetadata.VersionBuildInfo[metadata.PythonVersion])
+	assert.Contains(t, loggedCalls(t, argsLog)[1], " py -m pip install --dry-run")
+}
+
+// An interpreter that cannot run fails the scan with a catalog error, and the
+// plugin does not fall back to python3 or python.
+func TestPlugin_CommandInterpreterMissing(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "requirements.txt"), "alpha==1.0\n")
+	defaultLog := fakePython(t, reportJSON(`{"url":"https://h/a.whl"}`))
+
+	opts, err := ecosystems.NewPluginOptionsFromRawFlags([]string{"--command=no-such-python"})
+	require.NoError(t, err)
+	_, err = scatest.Run(t.Context(), Plugin{}, logger.Nop(), dir, opts)
+	require.Error(t, err)
+	assertCatalogCode(t, err, "SNYK-OS-PYTHON-0009")
+
+	opts, err = ecosystems.NewPluginOptionsFromRawFlags([]string{"--command=no-such-python", "--include-component-metadata"})
+	require.NoError(t, err)
+	results, err := scatest.Run(t.Context(), Plugin{}, logger.Nop(), dir, opts)
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	require.Error(t, results[0].Error)
+	assertCatalogCode(t, results[0].Error, "SNYK-OS-PYTHON-0009")
+
+	assert.NoFileExists(t, defaultLog, "python3, python and pip are not run")
+}
+
+// An interpreter without pip is an installation failure, not a generic one.
+func TestPlugin_CommandWithoutPip(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "requirements.txt"), "alpha==1.0\n")
+	fakePython(t, reportJSON(`{"url":"https://h/a.whl"}`))
+	fakeInterpreter(t, "python3.11", "echo '/usr/bin/python3.11: No module named pip' >&2; exit 1")
+
+	opts, err := ecosystems.NewPluginOptionsFromRawFlags([]string{"--command=python3.11"})
+	require.NoError(t, err)
+	results, err := scatest.Run(t.Context(), Plugin{}, logger.Nop(), dir, opts)
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	require.Error(t, results[0].Error)
+	assertCatalogCode(t, results[0].Error, "SNYK-OS-PYTHON-0009")
+	var catalogErr snyk_errors.Error
+	require.ErrorAs(t, results[0].Error, &catalogErr)
+	assert.Contains(t, catalogErr.Detail, "pip is not installed")
+}
+
+// Legacy runs --command through a shell only on Windows, where `py -3` is two
+// words; elsewhere the whole value names the program.
+func TestParseInterpreter(t *testing.T) {
+	for _, tt := range []struct {
+		command, goos string
+		want          []string
+	}{
+		{"", "linux", nil},
+		{"", "windows", nil},
+		{"python3.11", "linux", []string{"python3.11"}},
+		{"/opt/my python/bin/python", "linux", []string{"/opt/my python/bin/python"}},
+		{"py -3", "linux", []string{"py -3"}},
+		{"py -3", "windows", []string{"py", "-3"}},
+		{"  py   -3.11 ", "windows", []string{"py", "-3.11"}},
+		{`"C:\Program Files\Python311\python.exe" -3`, "windows", []string{`C:\Program Files\Python311\python.exe`, "-3"}},
+	} {
+		assert.Equal(t, tt.want, parseInterpreter(tt.command, tt.goos), "%q on %s", tt.command, tt.goos)
+	}
 }
 
 // With the flag, a failed probe in one project's directory costs only that
