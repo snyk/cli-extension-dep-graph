@@ -13,10 +13,10 @@ func withFeatureFlagCheck(flag flag) registerOpt {
 	}
 }
 
-// withConfigGate registers the plugin only when the config key is set.
-func withConfigGate(key string) registerOpt {
+// withAnyConfigEnabled registers the plugin when at least one of the keys is set.
+func withAnyConfigEnabled(keys ...string) registerOpt {
 	return func(reg *PluginRegistry, entry *pluginEntry) {
-		if reg.ictx.GetConfiguration().GetBool(key) {
+		if anyConfigEnabled(reg.ictx.GetConfiguration(), keys...) {
 			return
 		}
 		entry.skip = true

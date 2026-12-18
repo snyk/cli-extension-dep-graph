@@ -214,7 +214,7 @@ func TestPluginRegistry_Python_RegisteredWhenBothGatesAreOn(t *testing.T) {
 	assert.Equal(t, []string{"pip", "pipenv"}, pluginNames(r.plugins))
 }
 
-func TestPluginRegistry_Python_NeedsBothGates(t *testing.T) {
+func TestPluginRegistry_Python_NeedsEitherGate(t *testing.T) {
 	for _, tt := range []struct {
 		name      string
 		flag      bool
@@ -222,8 +222,8 @@ func TestPluginRegistry_Python_NeedsBothGates(t *testing.T) {
 		wantNames []string
 	}{
 		{name: "neither", wantNames: []string{}},
-		{name: "feature flag only", flag: true, wantNames: []string{}},
-		{name: "component metadata only", metadata: true, wantNames: []string{}},
+		{name: "feature flag only", flag: true, wantNames: []string{"pip", "pipenv"}},
+		{name: "component metadata only", metadata: true, wantNames: []string{"pip", "pipenv"}},
 		{name: "both", flag: true, metadata: true, wantNames: []string{"pip", "pipenv"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

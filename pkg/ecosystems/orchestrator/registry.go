@@ -82,11 +82,11 @@ func NewDefaultPluginRegistry(ictx workflow.InvocationContext) (*PluginRegistry,
 			return nil, fmt.Errorf("failed to register uv plugin: %w", err)
 		}
 	}
-	// pip and pipenv only run to attach hashes: unflagged scans resolve Python through the legacy plugin.
+	// --include-component-metadata always routes Python here, since only these resolvers can attach hashes.
+	// The feature flag rolls the resolvers out without it.
 	for _, plugin := range []ecosystems.SCAPlugin{pip.Plugin{}, pipenv.Plugin{}} {
 		err := r.register(plugin,
-			withFeatureFlagCheck(FlagPythonResolver),
-			withConfigGate(configkeys.IncludeComponentMetadata),
+			withAnyConfigEnabled(FlagPythonResolver.Key, configkeys.IncludeComponentMetadata),
 			withPluginDependencies(bazelPluginName),
 		)
 		if err != nil {
