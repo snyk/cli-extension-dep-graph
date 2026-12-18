@@ -40,6 +40,11 @@ var FlagDotnetResolver = flag{
 	Value: "internal-dotnet-resolver",
 }
 
+var FlagPythonResolver = flag{
+	Key:   "internal-python-resolver",
+	Value: "internal-python-resolver",
+}
+
 // FlagUvResolver gates uv in the default registry. It is left out of allFlags
 // on purpose: see TestGetAllFlags_DoesNotExposeUv.
 var FlagUvResolver = flag{
@@ -55,6 +60,7 @@ var allFlags = []flag{
 	FlagCargoResolver,
 	FlagPnpmResolver,
 	FlagDotnetResolver,
+	FlagPythonResolver,
 }
 
 // GetAllFlags returns all feature flags as a map of key to flag name.

@@ -84,7 +84,12 @@ func NewDefaultPluginRegistry(ictx workflow.InvocationContext) (*PluginRegistry,
 	}
 	// pip and pipenv only run to attach hashes: unflagged scans resolve Python through the legacy plugin.
 	for _, plugin := range []ecosystems.SCAPlugin{pip.Plugin{}, pipenv.Plugin{}} {
-		if err := r.register(plugin, withConfigGate(configkeys.IncludeComponentMetadata), withPluginDependencies(bazelPluginName)); err != nil {
+		err := r.register(plugin,
+			withFeatureFlagCheck(FlagPythonResolver),
+			withConfigGate(configkeys.IncludeComponentMetadata),
+			withPluginDependencies(bazelPluginName),
+		)
+		if err != nil {
 			return nil, fmt.Errorf("failed to register %s plugin: %w", plugin.GetName(), err)
 		}
 	}
