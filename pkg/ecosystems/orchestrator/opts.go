@@ -13,6 +13,16 @@ func withFeatureFlagCheck(flag flag) registerOpt {
 	}
 }
 
+// withConfigGate registers the plugin only when the config key is set.
+func withConfigGate(key string) registerOpt {
+	return func(reg *PluginRegistry, entry *pluginEntry) {
+		if reg.ictx.GetConfiguration().GetBool(key) {
+			return
+		}
+		entry.skip = true
+	}
+}
+
 func withPluginDependencies(deps ...string) registerOpt {
 	return func(_ *PluginRegistry, entry *pluginEntry) {
 		entry.dependencies = append(entry.dependencies, deps...)

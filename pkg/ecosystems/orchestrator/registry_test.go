@@ -203,6 +203,39 @@ func TestPluginRegistry_Uv_BuiltOnlyWhenGatePasses(t *testing.T) {
 	}
 }
 
+func TestPluginRegistry_Python_RegisteredWhenComponentMetadataIsOn(t *testing.T) {
+	ictx := setupMockInvocationContextWithConfig(t, func(cfg configuration.Configuration) {
+		cfg.Set(configkeys.IncludeComponentMetadata, true)
+	})
+	r, err := NewDefaultPluginRegistry(ictx)
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"pip", "pipenv"}, pluginNames(r.plugins))
+}
+
+func TestPluginRegistry_Python_SkippedWhenComponentMetadataIsOff(t *testing.T) {
+	ictx := setupMockInvocationContextWithConfig(t, func(cfg configuration.Configuration) {
+		cfg.Set(configkeys.UseSBOMResolution, true)
+		cfg.Set(FlagUvResolver.Key, true)
+	})
+	r, err := NewDefaultPluginRegistry(ictx)
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"uv"}, pluginNames(r.plugins))
+}
+
+func TestPluginRegistry_Python_RunsAfterBazelAndUv(t *testing.T) {
+	ictx := setupMockInvocationContextWithConfig(t, func(cfg configuration.Configuration) {
+		cfg.Set(FlagBazelResolver.Key, true)
+		cfg.Set(FlagUvResolver.Key, true)
+		cfg.Set(configkeys.IncludeComponentMetadata, true)
+	})
+	r, err := NewDefaultPluginRegistry(ictx)
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"bazel", "uv", "pip", "pipenv"}, pluginNames(r.plugins))
+}
+
 func pluginNames(plugins []ecosystems.SCAPlugin) []string {
 	names := make([]string, len(plugins))
 	for i, p := range plugins {

@@ -17,6 +17,8 @@ import (
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/javascript/pnpm"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/legacy"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/logger"
+	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/python/pip"
+	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/python/pipenv"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/rust/cargo"
 )
 
@@ -78,6 +80,12 @@ func NewDefaultPluginRegistry(ictx workflow.InvocationContext) (*PluginRegistry,
 	if anyConfigEnabled(cfg, FlagUvResolver.Key, configkeys.UseSBOMResolution) {
 		if err := r.register(newUvPlugin(ictx), withPluginDependencies(bazelPluginName)); err != nil {
 			return nil, fmt.Errorf("failed to register uv plugin: %w", err)
+		}
+	}
+	// pip and pipenv only run to attach hashes: unflagged scans resolve Python through the legacy plugin.
+	for _, plugin := range []ecosystems.SCAPlugin{pip.Plugin{}, pipenv.Plugin{}} {
+		if err := r.register(plugin, withConfigGate(configkeys.IncludeComponentMetadata), withPluginDependencies(bazelPluginName)); err != nil {
+			return nil, fmt.Errorf("failed to register %s plugin: %w", plugin.GetName(), err)
 		}
 	}
 
