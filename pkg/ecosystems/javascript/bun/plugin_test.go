@@ -392,3 +392,10 @@ func TestPlugin_DiscoverLockFiles_HonorsExcludePaths(t *testing.T) {
 	assert.Contains(t, rels, "bun.lock")
 	assert.Contains(t, rels, "b/bun.lock")
 }
+
+func TestPlugin_DiscoverLockFiles_RejectsSymlinkedRootLockfile(t *testing.T) {
+	scatest.RequireRejectsSymlinkedManifest(t, bunLockFile, func(dir string) error {
+		_, err := Plugin{}.discoverLockFiles(t.Context(), logger.Nop(), dir, ecosystems.NewPluginOptions())
+		return err
+	})
+}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems"
@@ -247,19 +246,12 @@ func (p Plugin) discoverLockFiles(
 		return files, nil
 
 	default:
-		// Check root directory only; return empty (not an error) if bun.lock is absent.
-		rootLock := filepath.Join(dir, bunLockFile)
-		if !fileExists(rootLock) {
-			return nil, nil
+		files, err := discovery.FindRootFile(ctx, log, dir, bunLockFile)
+		if err != nil {
+			return nil, fmt.Errorf("finding the root bun.lock: %w", err)
 		}
-
-		return []discovery.FindResult{{Path: rootLock, RelPath: bunLockFile}}, nil
+		return files, nil
 	}
-}
-
-func fileExists(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && !info.IsDir()
 }
 
 // getExecutor returns the configured executor or the production bunCmdExecutor.

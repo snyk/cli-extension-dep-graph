@@ -14,6 +14,7 @@ import (
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/logger"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/metadata"
+	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/scatest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -39,6 +40,14 @@ func TestRelativeTargetFile(t *testing.T) {
 	t.Run("returns the same string when absFile equals dir/build.gradle.kts", func(t *testing.T) {
 		got := relativeTargetFile("/project", "/project/build.gradle.kts")
 		assert.Equal(t, "build.gradle.kts", got)
+	})
+
+	t.Run("resolves a relative dir against the working directory", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		wd, err := os.Getwd()
+		require.NoError(t, err)
+
+		assert.Equal(t, "build.gradle", relativeTargetFile(".", filepath.Join(wd, "build.gradle")))
 	})
 }
 
@@ -652,4 +661,11 @@ func TestPlugin_DiscoverAllGradleProjects_HonorsExcludePaths(t *testing.T) {
 		"discovery must skip the path supplied via opts.Global.ExcludePaths")
 	assert.Contains(t, rels, "build.gradle")
 	assert.Contains(t, rels, "b/build.gradle")
+}
+
+func TestPlugin_DiscoverGradleFiles_RejectsSymlinkedRootBuildFile(t *testing.T) {
+	scatest.RequireRejectsSymlinkedManifest(t, "build.gradle", func(dir string) error {
+		_, err := Plugin{}.discoverGradleFiles(t.Context(), logger.Nop(), dir, ecosystems.NewPluginOptions())
+		return err
+	})
 }
