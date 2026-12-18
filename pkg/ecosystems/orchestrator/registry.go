@@ -17,6 +17,8 @@ import (
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/javascript/pnpm"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/legacy"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/logger"
+	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/python/pip"
+	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/python/pipenv"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/rust/cargo"
 )
 
@@ -78,6 +80,17 @@ func NewDefaultPluginRegistry(ictx workflow.InvocationContext) (*PluginRegistry,
 	if anyConfigEnabled(cfg, FlagUvResolver.Key, configkeys.UseSBOMResolution) {
 		if err := r.register(newUvPlugin(ictx), withPluginDependencies(bazelPluginName)); err != nil {
 			return nil, fmt.Errorf("failed to register uv plugin: %w", err)
+		}
+	}
+	// --include-component-metadata always routes Python here, since only these resolvers can attach hashes.
+	// The feature flag rolls the resolvers out without it.
+	for _, plugin := range []ecosystems.SCAPlugin{pip.Plugin{}, pipenv.Plugin{}} {
+		err := r.register(plugin,
+			withAnyConfigEnabled(FlagPythonResolver.Key, configkeys.IncludeComponentMetadata),
+			withPluginDependencies(bazelPluginName),
+		)
+		if err != nil {
+			return nil, fmt.Errorf("failed to register %s plugin: %w", plugin.GetName(), err)
 		}
 	}
 

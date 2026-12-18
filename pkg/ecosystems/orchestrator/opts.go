@@ -13,6 +13,16 @@ func withFeatureFlagCheck(flag flag) registerOpt {
 	}
 }
 
+// withAnyConfigEnabled registers the plugin when at least one of the keys is set.
+func withAnyConfigEnabled(keys ...string) registerOpt {
+	return func(reg *PluginRegistry, entry *pluginEntry) {
+		if anyConfigEnabled(reg.ictx.GetConfiguration(), keys...) {
+			return
+		}
+		entry.skip = true
+	}
+}
+
 func withPluginDependencies(deps ...string) registerOpt {
 	return func(_ *PluginRegistry, entry *pluginEntry) {
 		entry.dependencies = append(entry.dependencies, deps...)

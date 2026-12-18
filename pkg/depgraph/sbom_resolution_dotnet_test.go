@@ -619,3 +619,23 @@ func Test_buildSCAPlugins_runsUvForSBOMResolutionWhenUvFlagIsOff(t *testing.T) {
 
 	assert.Equal(t, []string{"uv"}, nativePluginNames(t, plugins))
 }
+
+func Test_buildSCAPlugins_runsPipAndPipenvWithEitherGate(t *testing.T) {
+	tc := setupTestContext(t, false)
+	tc.config.Set(workflow.FlagUseSBOMResolution, false)
+
+	plugins, buildErr := buildSCAPlugins(tc.invocationContext)
+	require.NoError(t, buildErr)
+	assert.Empty(t, nativePluginNames(t, plugins), "both gates are off")
+
+	tc.config.Set(workflow.FlagIncludeComponentMetadata, true)
+	plugins, buildErr = buildSCAPlugins(tc.invocationContext)
+	require.NoError(t, buildErr)
+	assert.Equal(t, []string{"pip", "pipenv"}, nativePluginNames(t, plugins), "component metadata is on")
+
+	tc.config.Set(workflow.FlagIncludeComponentMetadata, false)
+	tc.config.Set(orchestrator.FlagPythonResolver.Key, true)
+	plugins, buildErr = buildSCAPlugins(tc.invocationContext)
+	require.NoError(t, buildErr)
+	assert.Equal(t, []string{"pip", "pipenv"}, nativePluginNames(t, plugins), "the feature flag is on")
+}

@@ -19,6 +19,7 @@ func TestGetAllFlags_ExposesEveryRegisteredFlag(t *testing.T) {
 
 	assert.Len(t, flags, len(allFlags), "no flag should be dropped by key collision")
 	assert.Contains(t, flags, FlagDotnetResolver.Key)
+	assert.Contains(t, flags, FlagPythonResolver.Key)
 }
 
 // os-flows already registers the uv key with its remote flag name. A consumer

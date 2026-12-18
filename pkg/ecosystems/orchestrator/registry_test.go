@@ -203,6 +203,55 @@ func TestPluginRegistry_Uv_BuiltOnlyWhenGatePasses(t *testing.T) {
 	}
 }
 
+func TestPluginRegistry_Python_RegisteredWhenBothGatesAreOn(t *testing.T) {
+	ictx := setupMockInvocationContextWithConfig(t, func(cfg configuration.Configuration) {
+		cfg.Set(FlagPythonResolver.Key, true)
+		cfg.Set(configkeys.IncludeComponentMetadata, true)
+	})
+	r, err := NewDefaultPluginRegistry(ictx)
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"pip", "pipenv"}, pluginNames(r.plugins))
+}
+
+func TestPluginRegistry_Python_NeedsEitherGate(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		flag      bool
+		metadata  bool
+		wantNames []string
+	}{
+		{name: "neither", wantNames: []string{}},
+		{name: "feature flag only", flag: true, wantNames: []string{"pip", "pipenv"}},
+		{name: "component metadata only", metadata: true, wantNames: []string{"pip", "pipenv"}},
+		{name: "both", flag: true, metadata: true, wantNames: []string{"pip", "pipenv"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ictx := setupMockInvocationContextWithConfig(t, func(cfg configuration.Configuration) {
+				cfg.Set(FlagPythonResolver.Key, tt.flag)
+				cfg.Set(configkeys.IncludeComponentMetadata, tt.metadata)
+			})
+			r, err := NewDefaultPluginRegistry(ictx)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.wantNames, pluginNames(r.plugins))
+		})
+	}
+}
+
+func TestPluginRegistry_Python_RunsAfterBazelAndUv(t *testing.T) {
+	ictx := setupMockInvocationContextWithConfig(t, func(cfg configuration.Configuration) {
+		cfg.Set(FlagBazelResolver.Key, true)
+		cfg.Set(FlagUvResolver.Key, true)
+		cfg.Set(FlagPythonResolver.Key, true)
+		cfg.Set(configkeys.IncludeComponentMetadata, true)
+	})
+	r, err := NewDefaultPluginRegistry(ictx)
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"bazel", "uv", "pip", "pipenv"}, pluginNames(r.plugins))
+}
+
 func pluginNames(plugins []ecosystems.SCAPlugin) []string {
 	names := make([]string, len(plugins))
 	for i, p := range plugins {
