@@ -87,6 +87,8 @@ func ParseDetectionDepth(raw string) (int, error) {
 // PythonOptions contains Python-specific options for dependency graph generation.
 type PythonOptions struct {
 	NoBuildIsolation bool `arg:"--no-build-isolation"`
+	// Command is the Python interpreter pip runs under (--command). Only the pip plugin uses it.
+	Command string `arg:"--command"`
 }
 
 // GradleOptions contains Gradle-specific options for dependency graph generation.
@@ -246,6 +248,11 @@ func (o *SCAPluginOptions) WithAllProjects(allProjects bool) *SCAPluginOptions {
 
 func (o *SCAPluginOptions) WithNoBuildIsolation(noBuildIsolation bool) *SCAPluginOptions {
 	o.Python.NoBuildIsolation = noBuildIsolation
+	return o
+}
+
+func (o *SCAPluginOptions) WithPythonCommand(command string) *SCAPluginOptions {
+	o.Python.Command = command
 	return o
 }
 

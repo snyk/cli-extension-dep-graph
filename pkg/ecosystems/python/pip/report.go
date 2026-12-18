@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/snyk/error-catalog-golang-public/opensource/ecosystems"
@@ -178,7 +179,7 @@ func runPipInstall(
 
 	args = append(args, extraArgs...)
 
-	output, err := executor.Execute(ctx, stdinData, "pip", args...)
+	output, err := executor.Execute(ctx, stdinData, pipBinary, args...)
 	if err != nil {
 		return nil, classifyPipError(ctx, log, err)
 	}
@@ -191,6 +192,9 @@ func runPipInstall(
 	return &report, nil
 }
 
+// pipBinary is the command the pip resolvers ask an executor to run.
+const pipBinary = "pip"
+
 // CommandExecutor is an interface for executing commands.
 // This allows for dependency injection and easier testing.
 type CommandExecutor interface {
@@ -201,10 +205,16 @@ type CommandExecutor interface {
 type DefaultExecutor struct {
 	// Dir is the working directory; empty means the process's.
 	Dir string
+	// Interpreter, when set, runs a call to pip as `<interpreter> -m pip`; empty runs `pip`.
+	Interpreter []string
 }
 
 // Execute runs a command with optional stdin input and returns its stdout output.
 func (e *DefaultExecutor) Execute(ctx context.Context, stdin, name string, args ...string) ([]byte, error) {
+	if name == pipBinary && len(e.Interpreter) > 0 {
+		args = slices.Concat(e.Interpreter[1:], []string{"-m", "pip"}, args)
+		name = e.Interpreter[0]
+	}
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = e.Dir
 	env, err := childenv.Environ(cmd.Dir)
@@ -269,6 +279,13 @@ func classifyPipError(ctx context.Context, log logger.Logger, err error) error {
 	}
 
 	stderr := pipErr.stderr
+
+	if strings.Contains(stderr, "No module named pip") {
+		return ecosystems.NewInstallationFailureError(
+			fmt.Sprintf("pip is not installed for the Python interpreter it runs under: %s", stderr),
+			snyk_errors.WithCause(errors.New(stderr)),
+		)
+	}
 
 	// Check for syntax errors in requirements.txt
 	if strings.Contains(stderr, "Invalid requirement") ||

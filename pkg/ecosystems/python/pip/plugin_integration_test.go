@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -191,6 +192,45 @@ func TestPlugin_BuildToolArgs(t *testing.T) {
 		names = append(names, p.Info.Name)
 	}
 	assert.ElementsMatch(t, []string{"multiple-deps", "requests", "click"}, names)
+}
+
+// TestPlugin_Command runs pip under the interpreter --command names, by name and
+// by path, against a real pip: the graph and Python version match the default run.
+func TestPlugin_Command(t *testing.T) {
+	name := "python3"
+	path, err := exec.LookPath(name)
+	if err != nil {
+		name = "python"
+		path, err = exec.LookPath(name)
+	}
+	require.NoError(t, err, "no python3 or python on PATH")
+
+	absPath, err := filepath.Abs(filepath.Join("..", "..", "testdata", "fixtures", "python", "multiple-deps"))
+	require.NoError(t, err)
+	run := func(t *testing.T, opts *ecosystems.SCAPluginOptions) ecosystems.SCAResult {
+		t.Helper()
+		results, err := scatest.Run(context.Background(), Plugin{}, logger.Nop(), absPath, opts)
+		require.NoError(t, err)
+		require.Len(t, results, 1)
+		require.NoError(t, results[0].Error)
+		return results[0]
+	}
+	pkgNames := func(r ecosystems.SCAResult) []string {
+		names := make([]string, 0, len(r.DepGraph.Pkgs))
+		for _, p := range r.DepGraph.Pkgs {
+			names = append(names, p.Info.Name+"@"+p.Info.Version)
+		}
+		return names
+	}
+	want := run(t, ecosystems.NewPluginOptions())
+
+	for label, command := range map[string]string{"by name": name, "by path": path} {
+		t.Run(label, func(t *testing.T) {
+			got := run(t, ecosystems.NewPluginOptions().WithPythonCommand(command))
+			assert.ElementsMatch(t, pkgNames(want), pkgNames(got))
+			assert.Equal(t, want.ResolverMetadata.VersionBuildInfo[metadata.PythonVersion], got.ResolverMetadata.VersionBuildInfo[metadata.PythonVersion])
+		})
+	}
 }
 
 // TestPlugin_ContextCancellation tests that context cancellation is respected

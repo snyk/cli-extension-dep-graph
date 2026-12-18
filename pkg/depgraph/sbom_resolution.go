@@ -191,6 +191,7 @@ func buildPluginOptions(config configuration.Configuration) (*ecosystems.SCAPlug
 		WithForceSingleGraph(config.GetBool(workflow.FlagForceSingleGraph)).
 		WithAssetsProjectName(config.GetBool(workflow.FlagNugetAssetsProjectName)).
 		WithIncludeComponentMetadata(config.GetBool(workflow.FlagIncludeComponentMetadata)).
+		WithPythonCommand(config.GetString(workflow.FlagPythonCommand)).
 		WithCLIProjectIdentity(true)
 
 	if targetFile := config.GetString(workflow.FlagFile); targetFile != "" {

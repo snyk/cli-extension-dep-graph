@@ -1,7 +1,9 @@
 package depgraph
 
 import (
+	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/snyk/go-application-framework/pkg/configuration"
@@ -10,7 +12,10 @@ import (
 
 	"github.com/snyk/cli-extension-dep-graph/v2/internal/workflow"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems"
+	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/logger"
 	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/orchestrator"
+	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/python/pip"
+	"github.com/snyk/cli-extension-dep-graph/v2/pkg/ecosystems/scatest"
 )
 
 func Test_buildPluginOptions_nativeFlags(t *testing.T) {
@@ -180,4 +185,35 @@ func Test_buildPluginOptions_valueFlagBeforeDoubleDash(t *testing.T) {
 	_, err := buildPluginOptions(cfg)
 
 	require.ErrorContains(t, err, "--init-script requires a value")
+}
+
+func Test_buildPluginOptions_pythonCommand(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell-script interpreter stand-in")
+	}
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "requirements.txt"), []byte("alpha==1.0\n"), 0o600))
+
+	binDir := t.TempDir()
+	argsLog := filepath.Join(binDir, "args.log")
+	report := `{"version":"1","install":[{"metadata":{"name":"alpha","version":"1.0"},"requested":true}]}`
+	script := "#!/bin/sh\necho \"$@\" >> '" + argsLog + "'\n" +
+		"if [ \"$1\" = --version ]; then echo 'Python 3.11.9'; exit 0; fi\necho '" + report + "'\n"
+	require.NoError(t, os.WriteFile(filepath.Join(binDir, "python3.11"), []byte(script), 0o600))
+	require.NoError(t, os.Chmod(filepath.Join(binDir, "python3.11"), 0o700))
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+"/bin"+string(os.PathListSeparator)+"/usr/bin")
+
+	cfg := configuration.New()
+	cfg.Set(workflow.FlagPythonCommand, "python3.11")
+	opts, err := buildPluginOptions(cfg)
+	require.NoError(t, err)
+
+	results, err := scatest.Run(t.Context(), pip.Plugin{}, logger.Nop(), dir, opts)
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	require.NoError(t, results[0].Error)
+
+	logged, err := os.ReadFile(argsLog)
+	require.NoError(t, err)
+	assert.Contains(t, string(logged), "-m pip install --dry-run")
 }

@@ -98,6 +98,34 @@ func TestPlugin_ComponentMetadata(t *testing.T) {
 	assert.Contains(t, string(logged), " install --dry-run")
 }
 
+// Legacy runs a Pipfile through `pipenv run python` and ignores --command, so
+// the interpreter it names is neither probed nor used to run pip.
+func TestPlugin_IgnoresCommand(t *testing.T) {
+	dir := pipenvProject(t)
+	argsLog := fakePython(t)
+
+	stubDir := t.TempDir()
+	stubLog := filepath.Join(stubDir, "args.log")
+	stub := "#!/bin/sh\necho \"$@\" >> '" + stubLog + "'\nexit 1\n"
+	require.NoError(t, os.WriteFile(filepath.Join(stubDir, "python3.11"), []byte(stub), 0o600))
+	require.NoError(t, os.Chmod(filepath.Join(stubDir, "python3.11"), 0o700))
+	t.Setenv("PATH", stubDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	opts, err := ecosystems.NewPluginOptionsFromRawFlags([]string{"--command=python3.11", "--include-component-metadata"})
+	require.NoError(t, err)
+	results, err := scatest.Run(t.Context(), Plugin{}, logger.Nop(), dir, opts)
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	require.NoError(t, results[0].Error)
+
+	assert.NoFileExists(t, stubLog)
+	logged, err := os.ReadFile(argsLog)
+	require.NoError(t, err)
+	assert.Contains(t, string(logged), " --version")
+	assert.Contains(t, string(logged), " install --dry-run")
+	assert.NotContains(t, string(logged), "-m pip")
+}
+
 func TestPlugin_TargetFileScoping(t *testing.T) {
 	fakePython(t)
 	for _, tt := range []struct {
