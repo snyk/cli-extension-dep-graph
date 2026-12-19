@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"github.com/snyk/go-application-framework/pkg/configuration"
+	"github.com/snyk/go-application-framework/pkg/utils/git"
 	"github.com/snyk/go-application-framework/pkg/workflow"
 
 	"github.com/snyk/cli-extension-dep-graph/v2/internal/remoteconv"
@@ -33,5 +34,9 @@ func newUvPlugin(ictx workflow.InvocationContext) uv.Plugin {
 		cfg.GetString(configuration.ORGANIZATION),
 	)
 	converter := remoteconv.NewRemoteSBOMConverter(client, logger.NewFromZerolog(ictx.GetEnhancedLogger()))
-	return uv.NewPlugin(uv.NewClient(), converter, cfg.GetString("remote-repo-url"), uv.WithVersionObserver(reportUvVersion(ictx)))
+	return uv.NewPlugin(uv.NewClient(), converter, remoteRepoURL(cfg), uv.WithVersionObserver(reportUvVersion(ictx)))
+}
+
+func remoteRepoURL(cfg configuration.Configuration) string {
+	return git.StripSchemeCredentials(cfg.GetString("remote-repo-url"))
 }
