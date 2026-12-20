@@ -24,7 +24,7 @@ type SCAPluginOptions struct {
 type GlobalOptions struct {
 	TargetFile                    *string              `arg:"--file"`
 	AllProjects                   bool                 `arg:"--all-projects"`
-	IncludeDev                    bool                 `arg:"--dev,-d"`
+	IncludeDev                    bool                 `arg:"--dev"`
 	Exclude                       CommaSeparatedString `arg:"--exclude"`
 	ExcludePaths                  CommaSeparatedString `arg:"--exclude-paths"`
 	FailFast                      bool                 `arg:"--fail-fast"`
