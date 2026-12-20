@@ -125,6 +125,11 @@ linters:
       ignore-sigs:
         - .EntryPointLegacy(
         - .Errorf(
+        # Constructors that create a new error rather than returning an unwrapped one.
+        - .NewEmptyOrgError(
+      ignore-package-globs:
+        # Error catalog constructors build the structured error; they are the wrapping.
+        - github.com/snyk/error-catalog-golang-public/*
   exclusions:
     generated: lax
     presets:
@@ -152,7 +157,10 @@ formatters:
   settings:
     gofumpt:
       module-path: github.com/snyk/cli-extension-dep-graph/v2
-      extra-rules: true
+      extra:
+        group-params: true
+        clothe-returns: true
+        balance-calls: true
     goimports:
       local-prefixes:
         - github.com/snyk/cli-extension-dep-graph/v2

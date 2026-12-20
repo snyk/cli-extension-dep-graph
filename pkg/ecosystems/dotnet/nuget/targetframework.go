@@ -41,11 +41,14 @@ var frameworkPrefixes = []struct {
 	name    string
 	pattern *regexp.Regexp
 }{
-	{"net", ".NETFramework", frameworkPattern("net")},
+	{"net", netFrameworkName, frameworkPattern("net")},
 	{"netcoreapp", ".NETCore", frameworkPattern("netcoreapp")},
 	{"netstandard", ".NETStandard", frameworkPattern("netstandard")},
-	{"v", ".NETFramework", frameworkPattern("v")},
+	{"v", netFrameworkName, frameworkPattern("v")},
 }
+
+// netFrameworkName is the long framework name for .NET Framework monikers.
+const netFrameworkName = ".NETFramework"
 
 // frameworkPattern builds upstream's `<prefix>\d.?\d(.?\d)?$`. It is anchored
 // only at the end, as upstream's is, and it rejects anything with a trailing
@@ -62,7 +65,7 @@ func toReadableFramework(moniker string) (targetFramework, bool) {
 	// net4 has no second digit to match on. NuGet allows it by design:
 	// https://github.com/NuGet/Home/issues/1371
 	if moniker == "net4" {
-		return targetFramework{name: ".NETFramework", version: "4", original: moniker}, true
+		return targetFramework{name: netFrameworkName, version: "4", original: moniker}, true
 	}
 
 	for _, candidate := range frameworkPrefixes {

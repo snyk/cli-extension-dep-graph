@@ -78,7 +78,7 @@ func write(t *testing.T, dir, name, content string) string {
 
 	path := filepath.Join(dir, name)
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
-	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o600)) //nolint:gosec // test helper writing under a test temp dir
 
 	return path
 }

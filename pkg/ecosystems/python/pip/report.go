@@ -215,6 +215,7 @@ func (e *DefaultExecutor) Execute(ctx context.Context, stdin, name string, args 
 		args = slices.Concat(e.Interpreter[1:], []string{"-m", "pip"}, args)
 		name = e.Interpreter[0]
 	}
+	//nolint:gosec // generic executor; name is pip or the configured Python interpreter
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = e.Dir
 	env, err := childenv.Environ(cmd.Dir)
@@ -362,7 +363,8 @@ func classifyPipError(ctx context.Context, log logger.Logger, err error) error {
 // pinnedRequirementRE captures name==version from pip's "Could not find a version…"
 // line, stopping before whitespace or a PEP 508 marker (';').
 var pinnedRequirementRE = regexp.MustCompile(
-	`Could not find a version that satisfies the requirement ([^;\s]+)==([^;\s]+)`)
+	`Could not find a version that satisfies the requirement ([^;\s]+)==([^;\s]+)`,
+)
 
 // pinnedRequirementIgnoredForPythonVersion reports whether pip's stderr shows that
 // the exact pin from "Could not find a version that satisfies the requirement name==X"

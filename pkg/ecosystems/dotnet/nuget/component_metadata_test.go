@@ -101,7 +101,7 @@ func install(t *testing.T, folder, pkg string) string {
 	for _, entry := range entries {
 		content, err := os.ReadFile(filepath.Join(source, entry.Name()))
 		require.NoError(t, err)
-		require.NoError(t, os.WriteFile(filepath.Join(target, entry.Name()), content, 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(target, entry.Name()), content, 0o600)) //nolint:gosec // test fixture copy into a test temp dir
 	}
 
 	return target
