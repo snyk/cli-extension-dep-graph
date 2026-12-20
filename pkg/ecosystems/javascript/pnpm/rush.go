@@ -168,23 +168,36 @@ func stageRushWorkspace(rushDir string, projectFolders []string) (runDir, scanRo
 	}
 	cleanup = func() { _ = os.RemoveAll(tmpRoot) }
 
+	stageRoot, err := os.OpenRoot(tmpRoot)
+	if err != nil {
+		cleanup()
+		return "", "", nil, nil, fmt.Errorf("opening staging dir: %w", err)
+	}
+	defer stageRoot.Close()
+
 	// Copy each project's package.json into the mirrored tree so the ../../
 	// importer paths resolve. Only package.json is needed — pnpm list
 	// --lockfile-only reads manifests + the lockfile, never node_modules.
 	var stagedFolders []string
 	for _, pf := range projectFolders {
+		// projectFolder comes from rush.json; refuse anything that would resolve outside
+		// the rush root (and so outside the staging dir).
+		if !filepath.IsLocal(filepath.FromSlash(pf)) {
+			skipped = append(skipped, pf)
+			continue
+		}
 		src := filepath.Join(rushDir, filepath.FromSlash(pf), packageJSONFile)
 		data, readErr := os.ReadFile(src)
 		if readErr != nil {
 			skipped = append(skipped, pf)
 			continue
 		}
-		dstDir := filepath.Join(tmpRoot, filepath.FromSlash(pf))
-		if mkErr := os.MkdirAll(dstDir, 0o750); mkErr != nil {
+		dstDir := filepath.FromSlash(pf)
+		if mkErr := stageRoot.MkdirAll(dstDir, 0o750); mkErr != nil {
 			cleanup()
 			return "", "", nil, nil, fmt.Errorf("staging %s: %w", pf, mkErr)
 		}
-		if wErr := os.WriteFile(filepath.Join(dstDir, packageJSONFile), data, 0o600); wErr != nil {
+		if wErr := stageRoot.WriteFile(filepath.Join(dstDir, packageJSONFile), data, 0o600); wErr != nil {
 			cleanup()
 			return "", "", nil, nil, fmt.Errorf("staging %s/package.json: %w", pf, wErr)
 		}

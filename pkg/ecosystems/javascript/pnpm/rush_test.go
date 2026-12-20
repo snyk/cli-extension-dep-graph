@@ -416,3 +416,17 @@ func contains(xs []string, want string) bool {
 	}
 	return false
 }
+
+func TestStageRushWorkspace_NonLocalProjectFolderSkipped(t *testing.T) {
+	root := writeRushRepo(t, stageRushFiles())
+
+	_, _, skipped, cleanup, err := stageRushWorkspace(root, []string{"apps/app-a", "../outside", "/abs/path"})
+	if err != nil {
+		t.Fatalf("a non-local project folder must not be fatal, got: %v", err)
+	}
+	t.Cleanup(cleanup)
+
+	if len(skipped) != 2 || skipped[0] != "../outside" || skipped[1] != "/abs/path" {
+		t.Errorf("skipped = %v, want [../outside /abs/path]", skipped)
+	}
+}
