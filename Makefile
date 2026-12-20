@@ -5,7 +5,7 @@ GOMOD=$(GOCMD) mod
 GOBUILD=$(GOCMD) build
 GOTEST=$(GOCMD) test
 
-GOLANGCI_LINT_V=v2.9.0
+GOLANGCI_LINT_V=v2.16.0
 
 all:
 	$(info  "completed running make file for golang project")

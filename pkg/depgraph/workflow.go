@@ -25,7 +25,8 @@ func Init(engine gafworkflow.Engine) error {
 	_, err := engine.Register(
 		WorkflowID,
 		gafworkflow.ConfigurationOptionsFromFlagset(flagSet),
-		callback)
+		callback,
+	)
 	if err != nil {
 		return fmt.Errorf("failed to register workflow: %w", err)
 	}

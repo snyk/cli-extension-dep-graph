@@ -31,7 +31,7 @@ func ResolveGradleBinary(projectDir string, skipWrapper bool) (string, error) {
 	}
 
 	// Fall back to system gradle, but verify it exists
-	resolved, err := exec.LookPath("gradle")
+	resolved, err := exec.LookPath(gradleBinary)
 	if err != nil {
 		return "", errGradleNotFound //nolint:wrapcheck // sentinel error, intentionally returned unwrapped
 	}

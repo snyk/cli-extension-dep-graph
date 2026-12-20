@@ -37,7 +37,7 @@ var (
 // detectGradleVersion shells out to `gradle --version` and parses the result.
 // It is exposed as a variable so tests can stub it out if needed.
 var detectGradleVersion = func() (*semver.Version, error) {
-	cmd := exec.Command("gradle", "--version")
+	cmd := exec.Command(gradleBinary, "--version")
 	env, err := childenv.Environ(cmd.Dir)
 	if err != nil {
 		return nil, fmt.Errorf("prepare gradle --version: %w", err)

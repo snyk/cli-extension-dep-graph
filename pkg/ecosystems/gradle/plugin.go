@@ -22,12 +22,18 @@ var embeddedInitScript []byte
 
 const (
 	PluginName = "gradle"
+	// gradleBinary is the system Gradle executable name.
+	gradleBinary          = "gradle"
+	buildGradleFile       = "build.gradle"
+	buildGradleKtsFile    = "build.gradle.kts"
+	settingsGradleFile    = "settings.gradle"
+	settingsGradleKtsFile = "settings.gradle.kts"
 	// logAttrProjectDir is the structured-log key used when logging the Gradle project directory.
 	logAttrProjectDir = "project_dir"
 )
 
 // buildFileNames are the Gradle build and settings files discovery looks for.
-var buildFileNames = []string{"build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"}
+var buildFileNames = []string{buildGradleFile, buildGradleKtsFile, settingsGradleFile, settingsGradleKtsFile}
 
 // Plugin is the Gradle SCA plugin.  It has no exported fields; all
 // configuration is passed through ecosystems.SCAPluginOptions at call time.
@@ -155,7 +161,7 @@ func (p Plugin) discoverGradleFiles(ctx context.Context, log logger.Logger, dir 
 // Build files are scan targets; settings files indicate project root for multi-project builds.
 func (p Plugin) findBestBuildFile(dir string) ([]discovery.FindResult, error) {
 	// Check all files in priority order
-	gradleFiles := []string{"build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"}
+	gradleFiles := []string{buildGradleFile, buildGradleKtsFile, settingsGradleFile, settingsGradleKtsFile}
 
 	for _, filename := range gradleFiles {
 		filePath := filepath.Join(dir, filename)
@@ -393,7 +399,7 @@ func (p Plugin) convertProjects(
 			if emitErr := onGraph(ecosystems.SCAResult{
 				ProjectDescriptor: identity.ProjectDescriptor{
 					Identity: identity.ProjectIdentity{
-						ProjectType: "gradle",
+						ProjectType: pkgManagerName,
 						TargetFile:  &relFile,
 					},
 				},
@@ -417,7 +423,7 @@ func (p Plugin) convertProjects(
 			DepGraph: depGraph,
 			ProjectDescriptor: identity.ProjectDescriptor{
 				Identity: identity.ProjectIdentity{
-					ProjectType:       "gradle",
+					ProjectType:       pkgManagerName,
 					TargetFile:        &relFile,
 					RootComponentName: rootName,
 				},
@@ -512,13 +518,13 @@ func buildExtraArgs(projectDir string, options *ecosystems.SCAPluginOptions) []s
 // isBuildFile reports whether path refers to a Gradle build file.
 func isBuildFile(path string) bool {
 	name := filepath.Base(path)
-	return name == "build.gradle" || name == "build.gradle.kts"
+	return name == buildGradleFile || name == buildGradleKtsFile
 }
 
 // isSettingsFile reports whether path refers to a Gradle settings file.
 func isSettingsFile(path string) bool {
 	name := filepath.Base(path)
-	return name == "settings.gradle" || name == "settings.gradle.kts"
+	return name == settingsGradleFile || name == settingsGradleKtsFile
 }
 
 // matchesSubProject returns true when the Gradle project path or name matches
@@ -538,7 +544,7 @@ func gradleErrorResult(dir, buildFilePath string, err error) ecosystems.SCAResul
 	return ecosystems.SCAResult{
 		ProjectDescriptor: identity.ProjectDescriptor{
 			Identity: identity.ProjectIdentity{
-				ProjectType: "gradle",
+				ProjectType: pkgManagerName,
 				TargetFile:  &buildFile,
 			},
 		},

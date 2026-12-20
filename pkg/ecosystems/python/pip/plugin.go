@@ -26,6 +26,7 @@ import (
 
 const (
 	PluginName            = "pip"
+	pkgManagerName        = "pip"
 	requirementsFile      = "requirements.txt"
 	maxConcurrentInstalls = 5
 	logFieldFile          = "file"
@@ -123,7 +124,7 @@ func (p Plugin) BuildDepGraphsFromDir(
 				result = ecosystems.SCAResult{
 					ProjectDescriptor: identity.ProjectDescriptor{
 						Identity: identity.ProjectIdentity{
-							ProjectType: "pip",
+							ProjectType: pkgManagerName,
 						},
 					},
 					Error: err,
@@ -243,7 +244,7 @@ func (p Plugin) buildDepGraphFromFile(
 		DepGraph: depGraph,
 		ProjectDescriptor: identity.ProjectDescriptor{
 			Identity: identity.ProjectIdentity{
-				ProjectType:       "pip",
+				ProjectType:       pkgManagerName,
 				RootComponentName: rootName,
 			},
 		},

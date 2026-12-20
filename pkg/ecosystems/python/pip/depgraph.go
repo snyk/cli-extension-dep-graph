@@ -72,7 +72,7 @@ func (r *Report) ToDependencyGraph(
 
 	// Create a builder with the specified package manager and a root package
 	builder, err := depgraph.NewBuilder(
-		&depgraph.PkgManager{Name: "pip"},
+		&depgraph.PkgManager{Name: pkgManagerName},
 		&depgraph.PkgInfo{Name: projectName, Version: "0.0.0"},
 	)
 	if err != nil {

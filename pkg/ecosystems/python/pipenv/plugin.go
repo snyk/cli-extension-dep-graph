@@ -214,7 +214,8 @@ func (p Plugin) buildDepGraphFromPipfile(
 		}
 	} else if os.IsNotExist(statErr) {
 		return ecosystems.SCAResult{}, prchecks.NewManifestNotFoundError(
-			fmt.Sprintf("Pipfile.lock not found at %s. Run 'pipenv lock' to generate it.", lockfilePath))
+			fmt.Sprintf("Pipfile.lock not found at %s. Run 'pipenv lock' to generate it.", lockfilePath),
+		)
 	} else {
 		return ecosystems.SCAResult{}, fmt.Errorf("failed to check for Pipfile.lock: %w", statErr)
 	}
