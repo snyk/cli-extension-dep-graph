@@ -1,8 +1,17 @@
 # Python plugins
 
+## When uv runs
+
+`NewDefaultPluginRegistry` registers uv when either configuration key is true:
+
+- `internal_snyk_cli_uv_enabled`, the config key for the remote flag `enableUvCLI`. [cli-extension-os-flows](https://github.com/snyk/cli-extension-os-flows) registers that pair, then copies `GetAllFlags()` over the same map. `GetAllFlags` omits this key so that copy does not replace the os-flows entry.
+- `use-sbom-resolution`. That means the caller has already routed the project to uv, so the flag is not consulted again.
+
+With neither key set, uv is not registered and the legacy plugin handles the project. Uv is ordered after bazel when bazel is registered; a registry without bazel still includes uv. Arguments after `--` are forwarded only once uv is registered, because there is no uv invocation otherwise. Placement is in [Arguments after `--`](#arguments-after---).
+
 ## Arguments after `--`
 
-Arguments after `--` (`snyk test -- <args>`) are appended, after the resolver's own arguments and in order, to:
+Which configuration registers uv is in [When uv runs](#when-uv-runs). Arguments after `--` (`snyk test -- <args>`) are appended, after the resolver's own arguments and in order, to:
 
 - `pip install --dry-run --report -` for the pip and pipenv resolvers. The CLI does not run these resolvers yet; it will once they are registered for SBOM resolution (SCAS-1051).
 - `uv export --locked` (or `--frozen`) for the uv resolver.
