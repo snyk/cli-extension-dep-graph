@@ -18,14 +18,20 @@ type MockSBOMConverter struct {
 
 	// Captured call args
 	CalledOptions []conversion.ConvertSBOMOptions
+	CalledSBOMs   [][]byte
 }
 
 func (m *MockSBOMConverter) ConvertSBOM(
 	_ context.Context,
-	_ io.Reader,
+	sbom io.Reader,
 	options conversion.ConvertSBOMOptions,
 ) ([]*depgraph.DepGraph, []conversion.Warning, error) {
 	m.CalledOptions = append(m.CalledOptions, options)
+	body, err := io.ReadAll(sbom)
+	if err != nil {
+		return nil, nil, err
+	}
+	m.CalledSBOMs = append(m.CalledSBOMs, body)
 	return m.DepGraphs, m.Warnings, m.Err
 }
 
