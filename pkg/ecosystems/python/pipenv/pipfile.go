@@ -177,6 +177,14 @@ func withExtras(name string, spec map[string]interface{}) string {
 // instead of resolving the name from an index. Entries whose path is missing
 // or isn't a Python project are returned in dropped. Both lists are sorted.
 func (p *Pipfile) ToRequirements(includeDevDeps bool, pipfileDir string) (reqs, dropped []string) {
+	return p.toRequirements(includeDevDeps, pipfileDir, true)
+}
+
+// toRequirements is ToRequirements that, unless remoteURLs is set, leaves a
+// file entry naming a remote URL to resolve by name. pip fetches a remote URL
+// in full and fails the project, with no retry, when it can't reach it or the
+// wheel doesn't fit the running Python.
+func (p *Pipfile) toRequirements(includeDevDeps bool, pipfileDir string, remoteURLs bool) (reqs, dropped []string) {
 	add := func(pkgs map[string]interface{}) {
 		for name, spec := range pkgs {
 			req := extractPackageName(name, spec)
@@ -184,7 +192,7 @@ func (p *Pipfile) ToRequirements(includeDevDeps bool, pipfileDir string) (reqs, 
 				continue
 			}
 			if m, ok := spec.(map[string]interface{}); ok {
-				if ref, local, ok := directReference(m, pipfileDir); ok {
+				if ref, local, ok := directReference(m, pipfileDir); ok && (local != "" || remoteURLs) {
 					if local != "" && !isInstallable(local) {
 						dropped = append(dropped, name)
 						continue
@@ -235,7 +243,8 @@ func (p *Pipfile) VCSEntries(includeDevDeps bool) []string {
 }
 
 // directReference returns the URL a path or file entry points at and, for a
-// local one, its absolute path. A file entry may already be a URL.
+// local one, its absolute path. A file entry may already be a URL; a file://
+// one is local too, so a missing one can be left out.
 func directReference(spec map[string]interface{}, pipfileDir string) (ref, local string, ok bool) {
 	ref, ok = spec["path"].(string)
 	if !ok {
@@ -243,6 +252,9 @@ func directReference(spec map[string]interface{}, pipfileDir string) (ref, local
 			return "", "", false
 		}
 		if u, err := url.Parse(ref); err == nil && len(u.Scheme) > 1 {
+			if strings.EqualFold(u.Scheme, "file") {
+				return ref, fileURLPath(u.Path), true
+			}
 			return ref, "", true
 		}
 	}
@@ -273,6 +285,15 @@ func fileURL(path string) string {
 		fmt.Fprintf(&b, "%%%02X", c)
 	}
 	return b.String()
+}
+
+// fileURLPath is the local path of a file URL's path: file:///C:/x names C:\x
+// on Windows.
+func fileURLPath(p string) string {
+	if runtime.GOOS == "windows" && len(p) > 2 && p[0] == '/' && p[2] == ':' {
+		p = p[1:]
+	}
+	return filepath.FromSlash(p)
 }
 
 // isInstallable reports whether pip could build a local path: a file, or a
