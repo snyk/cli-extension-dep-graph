@@ -11,7 +11,7 @@ With neither key set, uv is not registered and the legacy plugin handles the pro
 
 ## Arguments after `--`
 
-Arguments after `--` (`snyk test -- <args>`) are appended, after the resolver's own arguments and in order, to:
+Which configuration registers uv is in [When uv runs](#when-uv-runs). Arguments after `--` (`snyk test -- <args>`) are appended, after the resolver's own arguments and in order, to:
 
 - `pip install --dry-run --report -` for the pip and pipenv resolvers. The CLI does not run these resolvers yet; it will once they are registered for SBOM resolution (SCAS-1051).
 - `uv export --locked` (or `--frozen`) for the uv resolver.
