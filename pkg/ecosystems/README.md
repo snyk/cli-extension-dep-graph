@@ -415,6 +415,24 @@ Two pip and pipenv constraints apply only while the flag is on. `--file` is clai
 
 Build the labels with [`componentmetadata`](./componentmetadata) (`AddHash`, `AddBase64Hash`, `AddDistributionURL`, `ApplyTo`). Do not write the keys by hand.
 
+## .NET project name prefix
+
+`--project-name-prefix` is prepended to a derived .NET project name. The string is concatenated as given: no separator is added and nothing is trimmed, so a caller who wants `group/name` puts the slash in the prefix. Empty, the default, leaves every name unchanged. Surrounding whitespace is kept.
+
+```
+snyk test --project-name-prefix=group/app/
+```
+
+```go
+options := ecosystems.NewPluginOptions().WithProjectNamePrefix("group/app/")
+```
+
+`NewPluginOptionsFromRawFlags` and `buildPluginOptions` set `options.Dotnet.ProjectNamePrefix` from the flag. When the value is non-empty, the legacy CLI is given the same flag.
+
+The prefix applies in CLI identity and in SCM identity, and only to a name derived from the scan. A name the manifest recorded (`--assets-project-name`, or project.json `restore.projectName`) is left as recorded. CLI mode still names every project after the scan root, then prefixes that one name. SCM mode prefixes the manifest directory's name. The target file is unchanged. SCM imports leave the prefix empty, so names stay the directory names already monitored.
+
+A claim-only result has no project name, so there is nothing to prefix. On the filesystem root, CLI mode, and SCM mode once a prefix is set, use `root` rather than the path separator. That matches snyk-nuget-plugin v4.7.0 `getRootName`. SCM mode without a prefix keeps `/`, so a project already monitored under that name is not duplicated.
+
 ## Design Principles
 
 1. **Single Responsibility**: Each plugin focuses only on its ecosystem
