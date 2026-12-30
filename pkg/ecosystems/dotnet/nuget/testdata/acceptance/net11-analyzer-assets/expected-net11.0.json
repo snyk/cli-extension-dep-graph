@@ -1,0 +1,56 @@
+{
+  "schemaVersion": "1.3.0",
+  "pkgManager": {
+    "name": "nuget"
+  },
+  "pkgs": [
+    {
+      "id": "Newtonsoft.Json@13.0.3",
+      "info": {
+        "name": "Newtonsoft.Json",
+        "version": "13.0.3"
+      }
+    },
+    {
+      "id": "StyleCop.Analyzers@1.1.118",
+      "info": {
+        "name": "StyleCop.Analyzers",
+        "version": "1.1.118"
+      }
+    },
+    {
+      "id": "net11-analyzer-assets@1.0.0",
+      "info": {
+        "name": "net11-analyzer-assets",
+        "version": "1.0.0"
+      }
+    }
+  ],
+  "graph": {
+    "rootNodeId": "root-node",
+    "nodes": [
+      {
+        "nodeId": "Newtonsoft.Json@13.0.3",
+        "pkgId": "Newtonsoft.Json@13.0.3",
+        "deps": []
+      },
+      {
+        "nodeId": "StyleCop.Analyzers@1.1.118",
+        "pkgId": "StyleCop.Analyzers@1.1.118",
+        "deps": []
+      },
+      {
+        "nodeId": "root-node",
+        "pkgId": "net11-analyzer-assets@1.0.0",
+        "deps": [
+          {
+            "nodeId": "Newtonsoft.Json@13.0.3"
+          },
+          {
+            "nodeId": "StyleCop.Analyzers@1.1.118"
+          }
+        ]
+      }
+    ]
+  }
+}

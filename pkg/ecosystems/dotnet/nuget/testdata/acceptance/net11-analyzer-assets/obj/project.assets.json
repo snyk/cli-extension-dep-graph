@@ -1,0 +1,62 @@
+{
+  "version": 4,
+  "targets": {
+    "net11.0": {
+      "Newtonsoft.Json/13.0.3": {
+        "type": "package",
+        "compile": {
+          "lib/net6.0/Newtonsoft.Json.dll": {
+            "related": ".xml"
+          }
+        },
+        "runtime": {
+          "lib/net6.0/Newtonsoft.Json.dll": {
+            "related": ".xml"
+          }
+        }
+      },
+      "StyleCop.Analyzers/1.1.118": {
+        "type": "package",
+        "analyzers": {
+          "analyzers/dotnet/cs/StyleCop.Analyzers.CodeFixes.dll": {
+            "codeLanguage": "cs"
+          },
+          "analyzers/dotnet/cs/StyleCop.Analyzers.dll": {
+            "codeLanguage": "cs"
+          }
+        }
+      }
+    }
+  },
+  "projectFileDependencyGroups": {
+    "net11.0": [
+      "Newtonsoft.Json >= 13.0.3",
+      "StyleCop.Analyzers >= 1.1.118"
+    ]
+  },
+  "project": {
+    "version": "1.0.0",
+    "restore": {
+      "projectName": "App",
+      "originalTargetFrameworks": [
+        "net11.0"
+      ]
+    },
+    "frameworks": {
+      "net11.0": {
+        "framework": "net11.0",
+        "targetAlias": "net11.0",
+        "dependencies": {
+          "Newtonsoft.Json": {
+            "target": "Package",
+            "version": "[13.0.3, )"
+          },
+          "StyleCop.Analyzers": {
+            "target": "Package",
+            "version": "[1.1.118, )"
+          }
+        }
+      }
+    }
+  }
+}

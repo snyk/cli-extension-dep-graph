@@ -4,8 +4,8 @@ package nuget_test
 // produces for the same project, so a divergence between the two parsers shows
 // up as a test failure rather than as a difference in customers' results.
 //
-// See testdata/parity/dotnet_6/README.md for where the two files come from and
-// what the one permitted difference is.
+// See the README.md in each testdata/parity directory for where its two files come
+// from, and dotnet_6's for what the one permitted difference is.
 
 import (
 	"encoding/json"
@@ -27,7 +27,28 @@ import (
 )
 
 func TestParityWithSnykNugetPlugin(t *testing.T) {
-	dir := filepath.Join("testdata", "parity", "dotnet_6")
+	tests := []struct {
+		fixture string
+		// prunedAndOverridden is set for a fixture whose upstream graph holds pruned
+		// nodes and versions rewritten from PackageOverrides.txt. Losing either
+		// would leave that fixture proving nothing.
+		prunedAndOverridden bool
+	}{
+		{fixture: "dotnet_6", prunedAndOverridden: true},
+		// The SDK prunes the framework's own packages before net11.0 restore output
+		// is written, so there is nothing left to prune or override here.
+		{fixture: "dotnet_11"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.fixture, func(t *testing.T) {
+			assertParity(t, filepath.Join("testdata", "parity", tt.fixture), tt.prunedAndOverridden)
+		})
+	}
+}
+
+func assertParity(t *testing.T, dir string, prunedAndOverridden bool) {
+	t.Helper()
 
 	results, err := scatest.Run(t.Context(), nuget.Plugin{}, logger.Nop(), dir, ecosystems.NewPluginOptions())
 	require.NoError(t, err)
@@ -54,8 +75,10 @@ func TestParityWithSnykNugetPlugin(t *testing.T) {
 	assert.Equal(t, adjacency(t, &theirs), adjacency(t, mine), "node and edge sets diverged")
 
 	theirPruned := prunedLabels(&theirs)
-	assert.NotEmpty(t, theirPruned,
-		"the upstream fixture should still contain pruned nodes; if it does not, this comparison proves nothing")
+	if prunedAndOverridden {
+		assert.NotEmpty(t, theirPruned,
+			"the upstream fixture should still contain pruned nodes; if it does not, this comparison proves nothing")
+	}
 	assert.Equal(t, theirPruned, prunedLabels(mine), "pruned nodes diverged")
 
 	// Package *versions* are allowed to differ, and do: snyk-nuget-plugin
@@ -69,8 +92,12 @@ func TestParityWithSnykNugetPlugin(t *testing.T) {
 			overridden++
 		}
 	}
-	assert.NotZero(t, overridden,
-		"the upstream fixture should still contain version overrides; if it does not, this test is no longer proving anything")
+	if prunedAndOverridden {
+		assert.NotZero(t, overridden,
+			"the upstream fixture should still contain version overrides; if it does not, this test is no longer proving anything")
+	} else {
+		assert.Zero(t, overridden, "the upstream fixture contains version overrides; mark it prunedAndOverridden")
+	}
 
 	for _, node := range mine.Graph.Nodes {
 		if node.NodeID == mine.Graph.RootNodeID {
