@@ -1,0 +1,109 @@
+{
+  "version": 4,
+  "targets": {
+    "net11.0": {
+      "AWSSDK.Core/4.0.0.10": {
+        "type": "package",
+        "compile": {
+          "lib/net8.0/AWSSDK.Core.dll": {
+            "related": ".pdb;.xml"
+          }
+        },
+        "runtime": {
+          "lib/net8.0/AWSSDK.Core.dll": {
+            "related": ".pdb;.xml"
+          }
+        }
+      },
+      "Castle.Core/4.4.1": {
+        "type": "package",
+        "compile": {
+          "lib/netstandard1.5/Castle.Core.dll": {
+            "related": ".xml"
+          }
+        },
+        "runtime": {
+          "lib/netstandard1.5/Castle.Core.dll": {
+            "related": ".xml"
+          }
+        }
+      },
+      "Newtonsoft.Json/13.0.3": {
+        "type": "package",
+        "compile": {
+          "lib/net6.0/Newtonsoft.Json.dll": {
+            "related": ".xml"
+          }
+        },
+        "runtime": {
+          "lib/net6.0/Newtonsoft.Json.dll": {
+            "related": ".xml"
+          }
+        }
+      },
+      "NSubstitute/4.3.0": {
+        "type": "package",
+        "dependencies": {
+          "Castle.Core": "4.4.1"
+        },
+        "compile": {
+          "lib/net6.0/NSubstitute.dll": {
+            "related": ".xml"
+          }
+        },
+        "runtime": {
+          "lib/net6.0/NSubstitute.dll": {
+            "related": ".xml"
+          }
+        }
+      }
+    }
+  },
+  "projectFileDependencyGroups": {
+    "net11.0": [
+      "AWSSDK.Core >= 4.0.0.10",
+      "NSubstitute >= 4.3.0",
+      "Newtonsoft.Json >= 13.0.3"
+    ]
+  },
+  "project": {
+    "version": "1.0.0",
+    "restore": {
+      "projectName": "dotnet_11",
+      "originalTargetFrameworks": [
+        "net11.0"
+      ]
+    },
+    "frameworks": {
+      "net11.0": {
+        "framework": "net11.0",
+        "targetAlias": "net11.0",
+        "dependencies": {
+          "AWSSDK.Core": {
+            "target": "Package",
+            "version": "[4.0.0.10, )"
+          },
+          "NSubstitute": {
+            "target": "Package",
+            "version": "[4.3.0, )"
+          },
+          "Newtonsoft.Json": {
+            "target": "Package",
+            "version": "[13.0.3, )"
+          }
+        }
+      }
+    }
+  },
+  "logs": [
+    {
+      "code": "NU1901",
+      "level": "Warning",
+      "message": "Package 'AWSSDK.Core' 4.0.0.10 has a known low severity vulnerability, https://github.com/advisories/GHSA-9cvc-h2w8-phrp",
+      "libraryId": "AWSSDK.Core",
+      "targetGraphs": [
+        "net11.0"
+      ]
+    }
+  ]
+}

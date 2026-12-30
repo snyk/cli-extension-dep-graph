@@ -47,13 +47,16 @@ go test ./pkg/ecosystems/dotnet/nuget/... -run TestAcceptance -update
 | `project-reference` | A `type: "project"` entry becomes an ordinary node, and its own dependency is shared with the root. |
 | `pinned-and-case-insensitive` | Declared names differ in case from the `targets` keys; the resolved version wins over a lower declared minimum; a framework reference absent from `targets` is skipped rather than fatal. |
 | `sdk-injected-packages` | A `PublishAot` project, in the shape SDK 8.0.409 writes: the two compiler packs are `autoReferenced` and resolve to a `.props` file apiece, so they are left out of the graph while the package the project declared stays. The `autoReferenced` packages that *are* reported — `NETStandard.Library`, `Microsoft.NETFramework.ReferenceAssemblies` — are unit tests, since each needs its own target framework. |
+| `net11-analyzer-assets` | `RestoreEnableAnalyzerAssets` adds an `analyzers` section to a package's `targets` entry. `StyleCop.Analyzers` has nothing else, and is still reported because the project declared it. |
+| `assets-v4-multi-target` | SDK 11 writes version 4 of the file, which keys `targets` by alias: `netstandard2.0`, not `.NETStandard,Version=v2.0`. Each framework declares its own package or version, so reading another framework's section changes a golden. |
 | `cycle-and-diamond` | A diamond yields one node with two parents; a cycle yields a `…:pruned` leaf; a `runtime.native.*` package is filtered out. |
 | `sibling-order-decides-pruning` | `Top` declares `Zeta` before `Alpha`, and `Zeta` also depends on `Alpha`. In document order `Zeta → Alpha` is a real edge; walk the siblings in any other order and it becomes `Alpha@1.0.0:pruned` instead. This is the only fixture that fails if the resolver stops preserving document order — real NuGet output writes dependency keys already sorted, so no fixture taken from a real project can catch that regression. |
 | `packages-config-flat` | A .NET Framework project that was never restored: no `packages/` folder, no `.csproj`. Every package is a direct dependency of the root, and the runtime comes from the lowest `targetFramework` attribute — `net40`, not the `net45` that appears first. |
 | `packages-config-with-packages` | The same shape restored. `jQuery` is declared as `1.9.1` and installed as `3.2.1`, so the installed version is reported; `WebActivator@1.5.1` is named by no manifest at all and reaches the graph only through `Swagger.Net`'s `.nuspec`. |
 | `project-json-with-csproj` | A pre-RTM .NET Core project. Its dependencies are spread across a top-level block and a per-framework one, and the runtime comes from the `.csproj` — `v4.6.1`, the spelling a non-SDK project file uses. |
 
-`net8-no-dependencies` is real restore output from `snyk/cli` (`test/fixtures/nuget-app`); the rest
-are hand-written to stay small enough to read. Breadth over a real project is covered by
-`testdata/parity/dotnet_6`, which diffs against `snyk-nuget-plugin`'s own output rather than a
+`net8-no-dependencies` is real restore output from `snyk/cli` (`test/fixtures/nuget-app`).
+`net11-analyzer-assets` and `assets-v4-multi-target` are SDK 11.0.100 restore output, cut down to
+the fields the resolver reads. The rest are hand-written to stay small enough to read. Breadth over a real project is covered by
+`testdata/parity`, which diffs against `snyk-nuget-plugin`'s own output rather than a
 snapshot of ours.
